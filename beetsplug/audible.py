@@ -46,6 +46,7 @@ class Audible(MetadataSourcePlugin):
                 "keep_series_reference_in_subtitle": True,
                 "goodreads_apikey": None,
                 "region": "us",
+                "check_updates": True,
             }
         )
         self.config["goodreads_apikey"].redact = True
@@ -161,8 +162,10 @@ class Audible(MetadataSourcePlugin):
         if region is None:
             region = self.config["region"].get()
 
-        self._log.debug(f"Searching Audible for {query} in the '{region}' region")
-        albums = self.get_albums(query, region)
+        check_updates = self.config["check_updates"].get(bool)
+
+        self._log.debug(f"Searching Audible for {query} in the '{region}' region (check_updates={check_updates})")
+        albums = self.get_albums(query, region, check_updates)
         for a in albums:
             is_chapter_data_accurate = a.is_chapter_data_accurate
             punctuation = r"[^\w\s\d]"
@@ -312,15 +315,17 @@ class Audible(MetadataSourcePlugin):
         or None if the book was not found.
         """
         asin = album_id
+        region = self.config["region"].get()
+        check_updates = self.config["check_updates"].get(bool)
         self._log.debug(f"Searching for book {asin}")
         try:
-            return self.get_album_info(asin, self.config["region"].get())
+            return self.get_album_info(asin, region, check_updates)
         except Exception:
             # TODO: handle errors properly and distinguish between general errors and 404s
             self._log.debug(f"Exception while getting book {asin}", exc_info=True)
             return None
 
-    def get_albums(self, query, region) -> list[AlbumInfo]:
+    def get_albums(self, query, region, check_updates) -> list[AlbumInfo]:
         """Returns a list of AlbumInfo objects for an Audible search query."""
 
         try:
@@ -342,7 +347,7 @@ class Audible(MetadataSourcePlugin):
             out = []
             for p in products_without_unreleased_entries:
                 try:
-                    out.append(self.get_album_info(p["asin"], region))
+                    out.append(self.get_album_info(p["asin"], region, check_updates))
                 except urllib.error.HTTPError:
                     self._log.debug("Error while fetching book information from Audnex", exc_info=True)
             return out
@@ -350,10 +355,10 @@ class Audible(MetadataSourcePlugin):
             self._log.warning("Error while fetching book information from Audnex", exc_info=True)
             return []
 
-    def get_album_info(self, asin, region) -> AlbumInfo:
+    def get_album_info(self, asin, region, update) -> AlbumInfo:
         """Returns an AlbumInfo object for a book given its asin."""
 
-        (book, chapters) = get_book_info(asin, region)
+        (book, chapters) = get_book_info(asin, region, update)
 
         title = book.title
         subtitle = book.subtitle
