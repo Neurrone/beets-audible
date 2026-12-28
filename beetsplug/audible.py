@@ -140,6 +140,7 @@ class Audible(MetadataSourcePlugin):
                 self._log.error("Error while reading data from metadata.yml", exc_info=True)
                 return []
 
+        album = album or ""
         if not album and not artist:
             folder_name = folder_path.name
             self._log.warning(
@@ -168,7 +169,7 @@ class Audible(MetadataSourcePlugin):
             punctuation = r"[^\w\s\d]"
             # normalize by removing punctuation, converting to lowercase,
             # as well as changing multiple consecutive spaces in the string to a single space
-            normalized_book_title = re.sub(punctuation, "", a.album.strip().lower())
+            normalized_book_title = re.sub(punctuation, "", (a.album or "").strip().lower())
             normalized_book_title = " ".join(normalized_book_title.split())
             normalized_album_name = re.sub(abridged_indicator, "", album.strip().lower())
             normalized_album_name = re.sub(punctuation, "", normalized_album_name)
@@ -176,6 +177,10 @@ class Audible(MetadataSourcePlugin):
             normalized_album_name = " ".join(normalized_album_name.split())
             self._log.debug(f"Matching album name {normalized_album_name} with book title {normalized_book_title}")
             # account for different length strings
+            # An empty string is a substring of every title. Keep the original chapters in that case.
+            if not normalized_album_name or not normalized_book_title:
+                continue
+
             is_likely_match = (
                 normalized_album_name in normalized_book_title or normalized_book_title in normalized_album_name
             )
@@ -630,7 +635,7 @@ class Audible(MetadataSourcePlugin):
 
         ui.print_("Current book region code:", colorize(color_name, current_book_region_code))
 
-        task.lookup_candidates()
+        task.lookup_candidates(search_ids=[])
 
 
 def get_item_region(item) -> str | None:

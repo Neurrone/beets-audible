@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fix
+
+- Refresh candidates after switching a book's region during import with Beets 2.14 (#88).
+- Preserve candidate chapters when either title is empty after normalization (#86).
+
 ## v1.7.1 (2026-09-16)
 
 ### Fix
