@@ -18,6 +18,7 @@ class FakeAudible:
         self.requests: list[str] = []
         self.searches: list[tuple[str, str]] = []
         self.unexpected: list[str] = []
+        self.cover = b"cover image"
         self.goodreads_date = None
         self.goodreads_error = None
 
@@ -73,7 +74,7 @@ class FakeAudible:
         if parsed.netloc == "www.goodreads.com" and self.goodreads_date:
             return self._goodreads()
         if parsed.netloc == "img.test":
-            return io.BytesIO(b"cover image")
+            return io.BytesIO(self.cover)
         self.unexpected.append(url)
         raise AssertionError(f"unexpected request: {url}")
 

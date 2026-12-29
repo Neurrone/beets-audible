@@ -8,7 +8,7 @@ from tempfile import NamedTemporaryFile
 
 import mediafile
 import yaml
-from beets import importer, ui, util
+from beets import importer, logging, ui, util
 from beets.autotag.distance import distance
 from beets.autotag.hooks import AlbumInfo, TrackInfo
 from beets.autotag.match import assign_items
@@ -348,6 +348,9 @@ class Audible(MetadataSourcePlugin):
         if self.config["fetch_art"] and task in self.cover_art:
             cover_path = self.cover_art.pop(task)
             try:
+                # Setting the cover may make other plugins write tags, which calls on_write(). Beets asserts that a
+                # plugin's log level is unset when calling it, but has set it for the listener we're in.
+                self._log.setLevel(logging.NOTSET)
                 # Copy instead of moving, since temporary files are only readable by their owner
                 task.album.set_art(cover_path, copy=True)
                 task.album.store()

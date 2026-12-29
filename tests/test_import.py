@@ -3,6 +3,7 @@
 import textwrap
 from urllib.error import URLError
 
+import beets.plugins
 import mediafile
 import pytest
 from beets.test.helper import PluginTestHelper
@@ -15,6 +16,7 @@ TAGS = {"album": "A Book", "artist": "Ann Author", "albumartist": "Ann Author"}
 @pytest.mark.usefixtures("io")
 class ImportHelper(PluginTestHelper):
     plugin = "audible"
+    other_plugins: tuple[str, ...] = ()
     preload_plugin = False  # let each test set options before the plugin is created
 
     @pytest.fixture(autouse=True)
@@ -31,7 +33,8 @@ class ImportHelper(PluginTestHelper):
         """Import everything, answering the prompts in order. Running out of answers is an error."""
         self.config["import"]["timid"] = True  # always prompt, even for perfect matches
         self.config["audible"].set(audible_options)
-        self.load_plugins()
+        self.config["plugins"] = [self.plugin, *self.other_plugins]
+        beets.plugins.load_plugins()
         for answer in answers:
             self.io.addinput(answer)
         self.run_command("import", str(self.source))
@@ -249,6 +252,21 @@ class TestPrompts(ImportHelper):
         self.run_import("i", "B1", "a", match_chapters=False)
 
         assert self.titles() == ["a", "b"]
+
+
+class TestEmbedArt(ImportHelper):
+    other_plugins = ("embedart",)
+
+    @pytest.mark.parametrize("ext", ["mp3", "m4b"])
+    def test_cover_is_embedded(self, audible, ext):
+        """Regression test for #60."""
+        audible.cover = b"\xff\xd8\xff\xe0\x00\x10JFIF"  # enough to be recognised as a JPEG
+        audible.add_book("B1", "A Book")
+        self.add_files("a", ext=ext, **TAGS)
+
+        self.run_import("a")
+
+        assert mediafile.MediaFile(self.lib.items().get().filepath).art == audible.cover
 
 
 class TestIncompleteResponses(ImportHelper):
