@@ -154,8 +154,7 @@ class Audible(MetadataSourcePlugin):
         # can also negate an otherwise positive result.
         query = re.sub(r"(?i)\b(CD|disc)\s*\d+", "", query)
         # Strip "(unabridged)" or "(abridged)"
-        abridged_indicator = r"(?i)\((unabridged|abridged)\)"
-        query = re.sub(abridged_indicator, "", query)
+        query = re.sub(r"(?i)\((unabridged|abridged)\)", "", query)
 
         # The book level region has a higher priority than the config level.
         region = get_item_region(items[0])
@@ -163,61 +162,28 @@ class Audible(MetadataSourcePlugin):
             region = self.config["region"].get()
 
         self._log.debug(f"Searching Audible for {query} in the '{region}' region")
-        albums = self.get_albums(query, region)
-        for a in albums:
-            is_chapter_data_accurate = a.is_chapter_data_accurate
-            punctuation = r"[^\w\s\d]"
-            # normalize by removing punctuation, converting to lowercase,
-            # as well as changing multiple consecutive spaces in the string to a single space
-            normalized_book_title = re.sub(punctuation, "", a.album.strip().lower())
-            normalized_book_title = " ".join(normalized_book_title.split())
-            normalized_album_name = re.sub(abridged_indicator, "", album.strip().lower())
-            normalized_album_name = re.sub(punctuation, "", normalized_album_name)
+        return self.get_albums(query, region)
 
-            normalized_album_name = " ".join(normalized_album_name.split())
-            self._log.debug(f"Matching album name {normalized_album_name} with book title {normalized_book_title}")
-            # account for different length strings
-            is_likely_match = (
-                normalized_album_name in normalized_book_title or normalized_book_title in normalized_album_name
-            )
-            is_chapterized = len(a.tracks) == len(items)
-            # matching doesn't work well if the number of files in the album doesn't match the number of chapters
-            # As a workaround, return the same number of tracks as the number of files.
-            # This white lie is a workaround but works extraordinarily well
-            if self.config["match_chapters"] and is_likely_match and is_chapterized and not is_chapter_data_accurate:
-                # Logging this for now because this situation
-                # is technically possible (based on the API) but unsure how often it happens
-                self._log.warning(f"Chapter data for {a.album} could be inaccurate.")
+    def maybe_align_tracks_with_items(self, album_info, items) -> bool:
+        """Replace the chapters from Audible with the files being imported, unless there is one file per chapter.
 
-            chapter_count_from_audible = self.maybe_align_tracks_with_items(a, items, is_likely_match=is_likely_match)
-            if chapter_count_from_audible is not None:
-                self._log.debug(
-                    f"Attempting to match book: album {album} with {len(items)} files"
-                    f" to book {a.album} with {chapter_count_from_audible} chapters."
-                )
-        return albums
+        Matching doesn't work well if the number of files and chapters differ. This white lie works extraordinarily
+        well. Returns whether the tracks were replaced.
+        """
+        if not items or not album_info.tracks:
+            return False
 
-    def maybe_align_tracks_with_items(self, album_info, items, *, is_likely_match=True) -> int | None:
-        """Override chapter data from Audible with the current file list when needed."""
-        if not is_likely_match or not items or not album_info.tracks:
-            return None
+        if self.config["match_chapters"] and len(album_info.tracks) == len(items):
+            if album_info.get("is_chapter_data_accurate") is False:
+                self._log.warning("Chapter data for {} could be inaccurate.", album_info.album)
+            return False
 
-        is_chapterized = len(album_info.tracks) == len(items)
-        if self.config["match_chapters"] and is_chapterized:
-            return None
-
-        chapter_count_from_audible = len(album_info.tracks)
-
-        common_track_attributes = dict(album_info.tracks[0])
-        del common_track_attributes["index"]
-        del common_track_attributes["length"]
-        del common_track_attributes["title"]
-
+        common = {k: v for k, v in album_info.tracks[0].items() if k not in ("index", "length", "title")}
         album_info.tracks = [
-            TrackInfo(**common_track_attributes, title=item.title, length=item.length, index=i + 1)
-            for i, item in enumerate(sort_items(items))
+            TrackInfo(**common, title=item.title, length=item.length, index=index)
+            for index, item in enumerate(sort_items(items), start=1)
         ]
-        return chapter_count_from_audible
+        return True
 
     def get_album_from_yaml_metadata(self, data, items) -> AlbumInfo:
         """Returns an `AlbumInfo` object by populating it with details from metadata.yml"""
@@ -390,15 +356,14 @@ class Audible(MetadataSourcePlugin):
                 f.write(narrator)
 
     def on_album_matched(self, match) -> None:
-        """Adjust final album matches to align tracks with imported files where needed."""
+        """Align the tracks of each candidate with the files being imported. Beets calls this for every candidate."""
         if match.info.data_source != self.data_source:
             return
 
         # AlbumMatch carries matched and unmatched items separately; use both so
         # manual ASIN matches can align against the full import task.
         all_items = match.items + match.extra_items
-        chapter_count_from_audible = self.maybe_align_tracks_with_items(match.info, all_items, is_likely_match=True)
-        if chapter_count_from_audible is None:
+        if not self.maybe_align_tracks_with_items(match.info, all_items):
             return
 
         item_info_pairs, extra_items, extra_tracks = assign_items(all_items, match.info.tracks)
