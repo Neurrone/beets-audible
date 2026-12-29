@@ -140,7 +140,7 @@ class Audible(MetadataSourcePlugin):
         if yml_metadata_file_path.is_file():
             self._log.debug("Reading data from metadata.yml")
             try:
-                with open(str(yml_metadata_file_path)) as f:
+                with open(yml_metadata_file_path, encoding="utf-8") as f:
                     data = yaml.load(f, Loader=yaml.SafeLoader)
                     return [self.get_album_from_yaml_metadata(data, items)]
             except Exception:
@@ -341,11 +341,16 @@ class Audible(MetadataSourcePlugin):
         return util.bytestring_path(fh.name)
 
     def on_import_task_files(self, task, session) -> None:
-        self.write_book_description_and_narrator(task.imported_items())
+        if task.is_album and task.choice_flag in (importer.Action.APPLY, importer.Action.RETAG):
+            self.write_book_description_and_narrator(task.imported_items())
         if self.config["fetch_art"] and task in self.cover_art:
             cover_path = self.cover_art.pop(task)
-            task.album.set_art(cover_path, True)
-            task.album.store()
+            try:
+                # Copy instead of moving, since temporary files are only readable by their owner
+                task.album.set_art(cover_path, copy=True)
+                task.album.store()
+            finally:
+                util.remove(cover_path)
 
     def write_book_description_and_narrator(self, items) -> None:
         """Write description.txt, reader.txt and cover art"""
@@ -357,12 +362,12 @@ class Audible(MetadataSourcePlugin):
 
         if self.config["write_description_file"]:
             description = item.comments
-            with open(os.path.join(destination, b"desc.txt"), "w") as f:
+            with open(os.path.join(destination, b"desc.txt"), "w", encoding="utf-8") as f:
                 f.write(description)
 
         if self.config["write_reader_file"]:
             narrator = ", ".join(item.composers or [])
-            with open(os.path.join(destination, b"reader.txt"), "w") as f:
+            with open(os.path.join(destination, b"reader.txt"), "w", encoding="utf-8") as f:
                 f.write(narrator)
 
     def on_album_matched(self, match) -> None:

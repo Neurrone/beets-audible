@@ -133,7 +133,6 @@ class TestImport(ImportHelper):
 
         assert self.titles() == names
 
-    @known_bug("the temporary file is copied, never deleted")
     def test_downloaded_cover_is_not_left_behind(self, audible, tmp_path, monkeypatch):
         downloads = tmp_path / "downloads"
         downloads.mkdir()
@@ -155,7 +154,6 @@ class TestImport(ImportHelper):
         folder = self.lib.items().get().filepath.parent
         assert (folder / "desc.txt").read_text(encoding="utf-8") == "Café 日本"
 
-    @known_bug("helper files are written for every import, matched or not")
     def test_as_is_import_does_not_write_empty_helper_files(self, audible):
         audible.add_book("B1", "A Book")
         self.add_files("a", **TAGS)
