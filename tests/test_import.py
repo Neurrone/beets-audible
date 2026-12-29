@@ -157,14 +157,47 @@ class TestImport(ImportHelper):
         folder = self.lib.items().get().filepath.parent
         assert (folder / "desc.txt").read_text(encoding="utf-8") == "Café 日本"
 
+    def test_as_is_import_writes_helper_files_from_tags(self, audible):
+        self.add_files("a", **TAGS, comments="From tags", composers=["Tagged Narrator"])
+
+        self.run_import("u")
+
+        folder = self.lib.items().get().filepath.parent
+        assert (folder / "desc.txt").read_text() == "From tags"
+        assert (folder / "reader.txt").read_text() == "Tagged Narrator"
+
     def test_as_is_import_does_not_write_empty_helper_files(self, audible):
-        audible.add_book("B1", "A Book")
         self.add_files("a", **TAGS)
 
         self.run_import("u")
 
         folder = self.lib.items().get().filepath.parent
         assert [path.suffix for path in folder.iterdir()] == [".mp3"]
+
+    @pytest.mark.parametrize(
+        ("answer", "description"),
+        [("u", "Existing"), ("a", "A **great** summary.")],
+        ids=["as-is-keeps", "apply-overwrites"],
+    )
+    def test_existing_description_when_importing_in_place(self, audible, answer, description):
+        audible.add_book("B1", "A Book")
+        folder = self.add_files("a", **TAGS, comments="Ripped with X")
+        (folder / "desc.txt").write_text("Existing")
+        self.config["import"]["copy"] = False
+
+        self.run_import(answer)
+
+        assert (folder / "desc.txt").read_text() == description
+
+    def test_goodreads_original_date(self, audible):
+        audible.goodreads_date = (1937, 9, 21)
+        audible.add_book("B1", "A Book")
+        self.add_files("a", **TAGS)
+
+        self.run_import("a", goodreads_apikey="key")
+
+        item = self.lib.items().get()
+        assert (item.year, item.original_year, item.original_month, item.original_day) == (2020, 1937, 9, 21)
 
 
 class TestPrompts(ImportHelper):
@@ -216,16 +249,6 @@ class TestPrompts(ImportHelper):
         self.run_import("i", "B1", "a", match_chapters=False)
 
         assert self.titles() == ["a", "b"]
-
-    def test_goodreads_original_date(self, audible):
-        audible.goodreads_date = (1937, 9, 21)
-        audible.add_book("B1", "A Book")
-        self.add_files("a", **TAGS)
-
-        self.run_import("a", goodreads_apikey="key")
-
-        item = self.lib.items().get()
-        assert (item.year, item.original_year, item.original_month, item.original_day) == (2020, 1937, 9, 21)
 
 
 class TestIncompleteResponses(ImportHelper):

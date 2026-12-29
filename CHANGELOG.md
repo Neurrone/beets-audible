@@ -18,7 +18,7 @@
 - Retry when the connection fails, wait between all attempts, and don't retry requests which the server rejects
 - Fix logging errors for names containing braces, such as `Book {Narrator}`
 - Delete downloaded cover art from the temporary folder after importing it
-- Don't write `desc.txt` and `reader.txt` when importing a book as-is
+- Don't write empty `desc.txt` and `reader.txt` files, or overwrite existing ones when importing a book as-is
 - Always write `desc.txt` and `reader.txt`, and read `metadata.yml`, as UTF-8
 - Allow `releaseDate` in `metadata.yml` to be quoted
 - Ignore "disk 1" when searching, as was already the case for "disc 1" and "CD1"

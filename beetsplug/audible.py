@@ -341,8 +341,10 @@ class Audible(MetadataSourcePlugin):
         return util.bytestring_path(fh.name)
 
     def on_import_task_files(self, task, session) -> None:
-        if task.is_album and task.choice_flag in (importer.Action.APPLY, importer.Action.RETAG):
-            self.write_book_description_and_narrator(task.imported_items())
+        if task.is_album:
+            # The tags of books imported as-is may be of poor quality, so don't let them replace anything
+            overwrite = task.choice_flag is not importer.Action.ASIS
+            self.write_book_description_and_narrator(task.imported_items(), overwrite=overwrite)
         if self.config["fetch_art"] and task in self.cover_art:
             cover_path = self.cover_art.pop(task)
             try:
@@ -352,23 +354,22 @@ class Audible(MetadataSourcePlugin):
             finally:
                 util.remove(cover_path)
 
-    def write_book_description_and_narrator(self, items) -> None:
-        """Write description.txt, reader.txt and cover art"""
-        if len(items) == 0:
+    def write_book_description_and_narrator(self, items, *, overwrite) -> None:
+        """Write desc.txt and reader.txt next to the imported files, if there is something to put in them."""
+        if not items:
             return
 
         item = items[0]
-        destination = os.path.dirname(item.path)
-
+        contents = {}
         if self.config["write_description_file"]:
-            description = item.comments
-            with open(os.path.join(destination, b"desc.txt"), "w", encoding="utf-8") as f:
-                f.write(description)
-
+            contents["desc.txt"] = item.comments
         if self.config["write_reader_file"]:
-            narrator = ", ".join(item.composers or [])
-            with open(os.path.join(destination, b"reader.txt"), "w", encoding="utf-8") as f:
-                f.write(narrator)
+            contents["reader.txt"] = ", ".join(item.composers or [])
+
+        for name, content in contents.items():
+            path = item.filepath.parent / name
+            if content and (overwrite or not path.exists()):
+                path.write_text(content, encoding="utf-8")
 
     def on_album_matched(self, match) -> None:
         """Align the tracks of each candidate with the files being imported. Beets calls this for every candidate."""
