@@ -22,16 +22,16 @@ Target Python >=3.11.5. Follow Ruff formatting and linting defaults configured i
 
 ## Architecture & Behaviors
 
-- `beetsplug/audible.py` hosts the `Audible` plugin class. It registers write/import listeners, defines audiobook media fields, surfaces `candidates()` for searches, fetches metadata via `get_album_info()`, falls back to `get_album_from_yaml_metadata()` for non-Audible material, downloads art, and writes `desc.txt`/`reader.txt` on import.
-- `beetsplug/api.py` wraps Audible/Audnex HTTP calls (`search_audible()`, `get_book_info()`, `make_request()`) with retry logic and multi-region (us/uk/ca/au/de/es/fr/in/it/jp) support. `beetsplug/book.py` holds the data models (`Book`, `BookChapters`, `from_audnex_book()`). `beetsplug/goodreads.py` optionally enriches original publication dates.
+- `beetsplug/audible.py` hosts the `Audible` plugin class. It registers write/import listeners, defines audiobook media fields, surfaces `candidates()` for searches, fetches metadata via `get_album_info()`, uses `get_album_from_yaml_metadata()` for non-Audible material, aligns tracks with files in `on_album_matched()`, downloads art, and writes `desc.txt`/`reader.txt` on import.
+- `beetsplug/api.py` wraps Audible/Audnex HTTP calls (`search_audible()`, `get_book_info()`, `make_request()`) with retry logic and multi-region (us/uk/ca/au/de/es/fr/in/it/jp) support. `beetsplug/book.py` holds the data models (`Book`, `BookChapters`) and parses responses and `metadata.yml` into them. `beetsplug/album_info.py` converts them to the `AlbumInfo` that Beets uses, without doing any IO. `beetsplug/goodreads.py` optionally enriches original publication dates.
 - Metadata sources are consulted in order: `metadata.yml` in the folder, then embedded album/artist tags, then folder name as a last resort.
 - Chapter matching keeps Audible chapter data when `match_chapters: true` and the track count equals Audible’s chapter count. Otherwise, tracks are rebuilt from naturally sorted local files to match import items; chapter inaccuracy is currently warned about.
-- Region precedence: per-book override during import (`r` prompt) beats WOAF-derived region, which beats the global config value.
+- Region precedence: per-book override during import (`N` prompt) beats WOAF-derived region, which beats the global config value.
 - Custom tags rely on `mediafile.MediaField` with per-format mapping (MP3 TSOA/MVNM/MVIN/TIT3, M4B soal/©mvn/SERIES-PART/custom subtitle tags, `stik`, `shwm`, WOAF via custom freeform tag). WOAF writes are disabled for MP3 until issue #71 is resolved.
 
 ## Testing Guidelines
 
-Pytest is the primary framework. Name tests `test_<behavior>()` inside modules that mirror the code under test. Before submitting, run `uv run pytest`, `uv run ruff format --check beetsplug tests`, and `uv run ruff check beetsplug tests`. When adding API integrations, stub external calls and cover both success and error paths; regression tests should assert Beets emits the expected fields (author, narrator, paths).
+Pytest is the primary framework. Name tests `test_<behavior>()` inside modules that mirror the code under test. Before submitting, run `uv run pytest`, `uv run ruff format --check beetsplug tests`, and `uv run ruff check beetsplug tests`. Prefer end-to-end tests in `tests/test_import.py`, which run `beet import` with generated audio files (`tests/audio.py`), scripted prompts and an in-memory Audible (`tests/fake_audible.py`). Write expected values out instead of computing them the way the plugin does. When adding API integrations, extend the fake and cover both success and error paths; regression tests should assert Beets emits the expected fields (author, narrator, paths).
 
 ## Commit & Pull Request Guidelines
 

@@ -7,6 +7,28 @@
 - Update to require Beets 2.15.0
 - Require Python `>=3.11.5`, following Beets
 
+### Fix
+
+- Fix crash when switching a book's region during import. IDs entered at the prompt are now also looked up in that region. Fixes #88
+- Number tracks correctly when file names aren't zero-padded (1, 2, 10 instead of 1, 10, 2)
+- Keep the other search results when one of them can't be used, instead of discarding all of them
+- Support books without chapter data, a cover image or narrators
+- Fall back to the audiobook's release date if Goodreads is unavailable, instead of finding no matches
+- Retry when the connection fails, and wait between all attempts
+- Fix logging errors for names containing braces, such as `Book {Narrator}`
+- Delete downloaded cover art from the temporary folder after importing it
+- Don't write `desc.txt` and `reader.txt` when importing a book as-is
+- Always write `desc.txt` and `reader.txt`, and read `metadata.yml`, as UTF-8
+- Allow `releaseDate` in `metadata.yml` to be quoted
+- Ignore "disk 1" when searching, as was already the case for "disc 1" and "CD1"
+
+### Other
+
+- Search faster by fetching books in parallel
+- Don't access the network when Beets starts, and remove the `tldextract` dependency
+- Decide how to match tracks to files in one place, without comparing titles. Closes #86
+- Add end-to-end tests which don't need audio files or network access
+
 ## v1.7.1 (2026-09-16)
 
 ### Fix

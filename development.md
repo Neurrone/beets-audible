@@ -8,6 +8,10 @@
 
 Warning: installing the beets-copyartifacts3 plugin in development breaks the ability to run Beets-audible from source, I'm unsure why this only happens in development. I've seen this happening with other plugins, so this isn't specific to beets-audible.
 
+## Tests
+
+Run the tests with `uv run pytest`. `tests/test_import.py` runs complete imports without needing audio files or network access: silent MP3 and M4B files are generated, Audible is replaced by an in-memory fake, and the answers to prompts are scripted. For example, `self.run_import("n", "uk", "a")` switches the region to `uk` and applies the match.
+
 ## Release Process
 
 Releases are automated from git tags and no longer use manual `uv publish`.
