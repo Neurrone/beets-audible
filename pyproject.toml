@@ -25,13 +25,15 @@ requires-python = ">=3.11.5"
 dependencies = [
   "beets >=2.15,<2.16",
   "markdownify >=1,<2",
+  "mediafile", # version constrained by beets
   "natsort >=8,<9",
+  "pyyaml", # version constrained by beets
 ]
 
 [project.optional-dependencies]
 dev = [
-    "pytest==9.0.2",
-    "ruff==0.15.7"
+    "pytest==9.2.0",
+    "ruff==0.17.8"
 ]
 
 [build-system]
