@@ -1,22 +1,23 @@
+from logging import Logger
 from xml.etree.ElementTree import Element
 
 from .api import search_goodreads
 
 
-def get_original_date(self, asin: str, authors: str, title: str) -> dict:
-    api_key = self.config["goodreads_apikey"]
+def get_original_date(api_key: str, log: Logger, asin: str, authors: str, title: str) -> dict[str, int | None]:
+    """Look up when a work was first published. The result is empty if it could not be found."""
     goodreads_response = search_goodreads(api_key, asin)
     totalresults = goodreads_get_total_result(goodreads_response)
 
     if totalresults == 0:
         # search with author and title
-        self._log.debug("search Goodreads again based on author/title.")
+        log.debug("search Goodreads again based on author/title.")
         goodreads_response = search_goodreads(api_key, f"{authors} {title}")
         totalresults = goodreads_get_total_result(goodreads_response)
 
-    self._log.debug(f"{totalresults} results found")
+    log.debug(f"{totalresults} results found")
     if totalresults >= 1:
-        work = goodreads_get_best_match(self, goodreads_response, authors, title)
+        work = goodreads_get_best_match(log, goodreads_response, authors, title)
         original_date = parse_original_date(work)
     else:
         original_date = {}
@@ -24,7 +25,7 @@ def get_original_date(self, asin: str, authors: str, title: str) -> dict:
     return original_date
 
 
-def goodreads_get_best_match(self, response: Element, author: str, title: str) -> Element | None:
+def goodreads_get_best_match(log: Logger, response: Element, author: str, title: str) -> Element | None:
     # returns best matching work from results
     author_cleaned = author.replace(" ", "")
     # get all works
@@ -42,7 +43,7 @@ def goodreads_get_best_match(self, response: Element, author: str, title: str) -
 
         # confirm author and titles
         if author_cleaned == gr_author_cleaned and title == gr_title_cleaned:
-            self._log.debug(f"Goodreads match found #{best_book.find('id').text} - {gr_author} {gr_title}")
+            log.debug(f"Goodreads match found #{best_book.find('id').text} - {gr_author} {gr_title}")
             return work
 
 

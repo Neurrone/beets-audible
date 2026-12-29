@@ -12,7 +12,7 @@ def _no_network(*args, **kwargs):
     raise OSError("tests must not use the network")
 
 
-# Patched here, not in a fixture, because tldextract goes online while beetsplug.api is being imported.
+# Patched here, not in a fixture, so that this also covers importing the plugin.
 socket.getaddrinfo = _no_network
 socket.socket.connect = _no_network
 

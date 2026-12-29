@@ -71,3 +71,16 @@ def test_does_not_retry_missing_books(server):
 @pytest.mark.parametrize("region", api.AUDIBLE_REGIONS)
 def test_album_url_round_trips_to_its_region(region):
     assert api.get_audible_album_region(api.get_audible_album_url("B1", region)) == region
+
+
+@pytest.mark.parametrize(
+    ("url", "region"),
+    [
+        ("audible.com", "us"),
+        ("https://www.audible.co.uk/pd/B1?ref=x", "uk"),
+        ("https://example.com/pd/B1", None),
+        ("", None),
+    ],
+)
+def test_region_of_other_urls(url, region):
+    assert api.get_audible_album_region(url) == region

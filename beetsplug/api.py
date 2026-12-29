@@ -4,8 +4,6 @@ from time import sleep
 from urllib import parse, request
 from urllib.error import HTTPError
 
-import tldextract
-
 from .book import Book, BookChapters
 
 AUDIBLE_ENDPOINTS = {
@@ -21,8 +19,10 @@ AUDIBLE_ENDPOINTS = {
     "uk": "https://api.audible.co.uk/1.0/catalog/products",
 }
 AUDIBLE_REGIONS = tuple(AUDIBLE_ENDPOINTS)
-AUDIBLE_REGIONS_SUFFIXES = {k: tldextract.extract(v).suffix for k, v in AUDIBLE_ENDPOINTS.items()}
-AUDIBLE_SUFFIXES_REGIONS = {v: k for k, v in AUDIBLE_REGIONS_SUFFIXES.items()}
+# e.g. "uk" -> "audible.co.uk"
+AUDIBLE_DOMAINS = {
+    region: parse.urlsplit(endpoint).netloc.removeprefix("api.") for region, endpoint in AUDIBLE_ENDPOINTS.items()
+}
 AUDNEX_ENDPOINT = "https://api.audnex.us"
 GOODREADS_ENDPOINT = "https://www.goodreads.com/search/index.xml"
 USER_AGENT = (
@@ -53,21 +53,22 @@ def search_goodreads(api_key: str, keywords: str) -> ET.Element:
 def get_book_info(asin: str, region: str) -> tuple[Book, BookChapters]:
     book_response = json.loads(make_request(f"{AUDNEX_ENDPOINT}/books/{asin}?region={region}&update=1"))
     chapter_response = json.loads(make_request(f"{AUDNEX_ENDPOINT}/books/{asin}/chapters?region={region}&update=1"))
-    book = Book.from_audnex_book(book_response)
-    book_chapters = BookChapters.from_audnex_chapter_info(chapter_response)
+    book = Book.from_audnex(book_response)
+    book_chapters = BookChapters.from_audnex(chapter_response)
     return book, book_chapters
 
 
 def get_audible_album_url(asin: str, region: str) -> str:
-    return f"https://www.audible.{AUDIBLE_REGIONS_SUFFIXES[region]}/pd/{asin}"
+    return f"https://www.{AUDIBLE_DOMAINS[region]}/pd/{asin}"
 
 
 def get_audible_album_region(url: str) -> str | None:
-    suffix = tldextract.extract(url).suffix
-    if suffix in AUDIBLE_SUFFIXES_REGIONS:
-        return AUDIBLE_SUFFIXES_REGIONS[suffix]
-    else:
-        return None
+    """Get the region of an Audible URL, which may be a bare domain like "audible.com"."""
+    host = parse.urlsplit(url if "://" in url else f"//{url}").hostname or ""
+    for region, domain in AUDIBLE_DOMAINS.items():
+        if host == domain or host.endswith(f".{domain}"):
+            return region
+    return None
 
 
 def make_request(url: str) -> bytes | None:

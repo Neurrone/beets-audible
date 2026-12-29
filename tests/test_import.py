@@ -227,7 +227,6 @@ class TestIncompleteResponses(ImportHelper):
 
         assert [item.asin for item in self.lib.items()] == ["B1"]
 
-    @known_bug("treated as required")
     def test_series_without_asin(self, audible):
         audible.add_book("B1", "A Book", seriesPrimary={"name": "A Series"})
         self.add_files("a", **TAGS)

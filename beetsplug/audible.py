@@ -17,14 +17,15 @@ from beets.util import PromptChoice, get_most_common_tags
 from beets.util.color import colorize
 from natsort import os_sorted
 
+from .album_info import build_album_info, strip_series_from_subtitle, strip_series_from_title
 from .api import (
     AUDIBLE_REGIONS,
     get_audible_album_region,
-    get_audible_album_url,
     get_book_info,
     make_request,
     search_audible,
 )
+from .book import Book, Chapter
 from .goodreads import get_original_date
 
 
@@ -212,98 +213,21 @@ class Audible(MetadataSourcePlugin):
         del common_track_attributes["length"]
         del common_track_attributes["title"]
 
-        # Ignore existing track numbers, and instead sort based on file path
-        # Use natural sorting instead of lexigraphical to avoid this order:
-        # chapter 1, 10, 12, ..., 19, 2, etc
-        # This does work correctly when the album has multiple disks
-        # using the bytestring_path function from Beets is needed for correctness
-        # I was noticing inaccurate sorting if using str to convert paths to strings
-        naturally_sorted_items = os_sorted(items, key=lambda i: util.bytestring_path(i.path))
         album_info.tracks = [
             TrackInfo(**common_track_attributes, title=item.title, length=item.length, index=i + 1)
-            for i, item in enumerate(naturally_sorted_items)
+            for i, item in enumerate(sort_items(items))
         ]
         return chapter_count_from_audible
 
     def get_album_from_yaml_metadata(self, data, items) -> AlbumInfo:
         """Returns an `AlbumInfo` object by populating it with details from metadata.yml"""
-        title = data["title"]
-        subtitle = data.get("subtitle")
-        release_date = data["releaseDate"]
-        series_name = data.get("series")
-        series_position = data.get("seriesPosition")
-        content_group_description = None
-        if series_name:
-            if series_position:
-                album_sort = f"{series_name} {series_position} - {title}"
-                content_group_description = f"{series_name}, Book #{series_position}"
-            else:
-                album_sort = f"{series_name} - {title}"
-        elif subtitle:
-            album_sort = f"{title} - {subtitle}"
-        else:
-            album_sort = title
-
-        authors = ", ".join(data["authors"])
-        narrators = ", ".join(data["narrators"])
-        authors_and_narrators = ", ".join([authors, narrators])
-        artists = authors_and_narrators if self.config["include_narrator_in_artists"] else authors
-
-        description = data["description"]
-        genres = data["genres"]
-
-        common_attributes = {
-            "artist_id": None,
-            "album_sort": album_sort,
-            "grouping": content_group_description,
-            "genres": genres,
-            "series_name": series_name,
-            "series_position": series_position,
-            "comments": description,
-            "data_source": "YAML",
-            "subtitle": subtitle,
-            "album_url": None,
-            "region": None,
-        }
-        track_attributes = {**common_attributes, "composers": data["narrators"]}
-
-        naturally_sorted_items = os_sorted(items, key=lambda i: util.bytestring_path(i.path))
-        # populate tracks by using some of the info from the files being imported
-        tracks = [
-            TrackInfo(
-                **track_attributes,
-                track_id=None,
-                artist=artists,
-                index=i + 1,
-                length=item.length,
-                title=item.title,
-                medium=1,
-            )
-            for i, item in enumerate(naturally_sorted_items)
-        ]
-
-        year = release_date.year
-        month = release_date.month
-        day = release_date.day
-        language = data.get("language", "English")
-        publisher = data["publisher"]
-
-        return AlbumInfo(
-            tracks=tracks,
-            album=title,
-            album_id=None,
-            albumtype="audiobook",
-            mediums=1,
-            artist=authors,
-            year=year,
-            month=month,
-            day=day,
-            original_year=year,
-            original_month=month,
-            original_day=day,
-            language=language,
-            label=publisher,
-            **common_attributes,
+        # There is no chapter data, so describe the files being imported
+        tracks = [Chapter(item.title, item.length) for item in sort_items(items)]
+        return build_album_info(
+            Book.from_yaml(data),
+            tracks,
+            data_source="YAML",
+            include_narrator_in_artists=self.config["include_narrator_in_artists"].get(bool),
         )
 
     def album_for_id(self, album_id) -> AlbumInfo | None:
@@ -353,134 +277,26 @@ class Audible(MetadataSourcePlugin):
     def get_album_info(self, asin, region) -> AlbumInfo:
         """Returns an AlbumInfo object for a book given its asin."""
 
-        (book, chapters) = get_book_info(asin, region)
+        book, chapters = get_book_info(asin, region)
+        if not self.config["keep_series_reference_in_title"]:
+            book = strip_series_from_title(book)
+        if not self.config["keep_series_reference_in_subtitle"]:
+            book = strip_series_from_subtitle(book)
 
-        title = book.title
-        subtitle = book.subtitle
+        self.cover_art_urls[asin] = book.cover_url
 
-        release_date = book.release_date
-        series = book.series
-
-        if series:
-            series_name = series.name
-            series_position = series.position
-
-            title_cruft = f", Book {series_position}"
-            if not self.config["keep_series_reference_in_title"] and title.endswith(title_cruft):
-                # check if ', Book X' is in title, remove it
-                self._log.debug(f"Title contains '{title_cruft}'. Removing it.")
-                title = title.removesuffix(title_cruft)
-
-            if series_position:
-                album_sort = f"{series_name} {series_position} - {title}"
-                content_group_description = f"{series_name}, Book #{series_position}"
-            else:
-                album_sort = f"{series_name} - {title}"
-                content_group_description = None
-
-            # clean up subtitle
-            if (
-                not self.config["keep_series_reference_in_subtitle"]
-                and subtitle
-                and series_name.lower() in subtitle.lower()
-                and "book" in subtitle.lower()
-            ):
-                # subtitle contains both the series name and the word "book"
-                # so it is likely just "Series, Book X" or "Book X in Series"
-                # don't include subtitle
-                subtitle = None
-                self._log.debug(f"Subtitle of '{subtitle}' is mostly just the series name. Removing it.")
-
-        elif subtitle:
-            album_sort = f"{title} - {subtitle}"
-        else:
-            album_sort = title
-
-        if not series:
-            series_name = None
-            series_position = None
-            content_group_description = None
-
-        authors = ", ".join([a.name for a in book.authors])
-        narrators = ", ".join([n.name for n in book.narrators])
-        authors_and_narrators = ", ".join([authors, narrators])
-        artists = authors_and_narrators if self.config["include_narrator_in_artists"] else authors
-
-        description = book.summary_markdown
-        cover_url = book.image_url
-        genres = [g.name for g in book.genres]
-
-        album_url = get_audible_album_url(asin, book.region)
-        region = book.region
-
-        common_attributes = {
-            "artist_id": None,
-            "asin": asin,
-            "album_sort": album_sort,
-            "grouping": content_group_description,
-            "genres": genres,
-            "series_name": series_name,
-            "series_position": series_position,
-            "comments": description,
-            "data_source": self.data_source,
-            "subtitle": subtitle,
-            "catalognum": asin,
-            "album_url": album_url,
-            "region": region,
-        }
-        track_attributes = {**common_attributes, "composers": [n.name for n in book.narrators]}
-
-        tracks = [
-            TrackInfo(
-                track_id=None,
-                index=i + 1,
-                title=c.title,
-                medium=1,
-                artist=artists,
-                length=c.length_ms / 1000,
-                **track_attributes,
-            )
-            for i, c in enumerate(chapters.chapters)
-        ]
-        is_chapter_data_accurate = chapters.is_accurate
-
-        # release_date is in in yyyy-mm-dd format
-        year = int(release_date[:4])
-        month = int(release_date[5:7])
-        day = int(release_date[8:10])
-
-        self.cover_art_urls[asin] = cover_url
-
-        original_year = year
-        original_month = month
-        original_day = day
-
+        original_date = None
         if self.config["goodreads_apikey"]:
-            original_date = get_original_date(self, asin, authors, title)
-            if original_date.get("year") is not None:
-                original_year = original_date.get("year")
-                original_month = original_date.get("month")
-                original_day = original_date.get("day")
+            api_key = self.config["goodreads_apikey"].as_str()
+            original_date = get_original_date(api_key, self._log, asin, ", ".join(book.authors), book.title)
 
-        return AlbumInfo(
-            tracks=tracks,
-            album=title,
-            album_id=asin,
-            albumtype="audiobook",
-            mediums=1,
-            artist=authors,
-            year=year,
-            month=month,
-            day=day,
-            original_year=original_year,
-            original_month=original_month,
-            original_day=original_day,
-            cover_url=cover_url,
-            summary_html=book.summary_html,
-            is_chapter_data_accurate=is_chapter_data_accurate,
-            language=book.language,
-            label=book.publisher,
-            **common_attributes,
+        return build_album_info(
+            book,
+            chapters.chapters,
+            data_source=self.data_source,
+            include_narrator_in_artists=self.config["include_narrator_in_artists"].get(bool),
+            original_date=original_date,
+            is_chapter_data_accurate=chapters.is_accurate,
         )
 
     def track_for_id(self, track_id: str) -> None:
@@ -631,6 +447,11 @@ class Audible(MetadataSourcePlugin):
         ui.print_("Current book region code:", colorize(color_name, current_book_region_code))
 
         task.lookup_candidates()
+
+
+def sort_items(items) -> list:
+    """Sort items by path, ignoring their existing track numbers. This also works for books with multiple discs."""
+    return os_sorted(items, key=lambda i: util.bytestring_path(i.path))
 
 
 def get_item_region(item) -> str | None:
