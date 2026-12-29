@@ -22,6 +22,7 @@ To run from source, see [development setup](development.md)
    ```yaml
    # add audible to the list of plugins
    # also add the "web" plugin if using the docker image
+   # leave out the "musicbrainz" plugin, as it doesn't help for audiobooks
    plugins: audible edit fromfilename scrub
 
    directory: /audiobooks
@@ -37,10 +38,6 @@ To run from source, see [development setup](development.md)
      singleton: Non-Album/$artist - $title
      comp: Compilations/$album%aunique{}/$track - $title
      albumtype_soundtrack: Soundtracks/$album/$track $title
-
-   # disables musicbrainz lookup, as it doesn't help for audiobooks
-   musicbrainz:
-     enabled: no
 
    audible:
      # if the number of files in the book is the same as the number of chapters from Audible,
@@ -235,6 +232,7 @@ The plugin writes the following tags:
 
 ## Known Limitations
 
+1. Avoid adding `missing_tracks` or `unmatched_tracks` to Beets' [match.ignored](https://beets.readthedocs.io/en/stable/reference/config.html#ignored) setting, which is empty by default. The number of files in an audiobook often differs from the number of chapters on Audible, so these would hide correct matches.
 1. Anything that would cause Beets to move data (e.g, if performing an update after changing the path format) only moves the audio files and cover, leaving desc.txt and reader.txt behind. They need to be moved manually. This is because Beets doesn't associate these files with the album in its database.
 
 ## Plex Integration

@@ -6,6 +6,7 @@
 
 - Update to require Beets 2.15.0
 - Require Python `>=3.11.5`, following Beets
+- If Beets' `match.ignored` setting contains `missing_tracks` or `unmatched_tracks`, books whose number of files differs from the number of chapters on Audible are now always hidden. Remove these from the setting, which is empty by default
 
 ### Fix
 
@@ -27,6 +28,7 @@
 - Search faster by fetching books in parallel
 - Don't access the network when Beets starts, and remove the `tldextract` dependency
 - Decide how to match tracks to files in one place, without comparing titles. Closes #86
+- Remove `musicbrainz.enabled` from the recommended config, as Beets has deprecated it. Leave `musicbrainz` out of `plugins` instead
 - Add end-to-end tests which don't need audio files or network access
 
 ## v1.7.1 (2026-09-16)
