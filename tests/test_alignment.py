@@ -61,10 +61,14 @@ def test_only_audible_matches_are_aligned(plugin, data_source):
     chapter = TrackInfo(title="Prologue", index=1, length=1)
     album = AlbumInfo(tracks=[chapter], album="A Book", data_source=data_source)
     items = [Item(path=f"/in/{name}.mp3".encode(), title=name, length=10) for name in ("file 1", "file 2")]
-    match = AlbumMatch(Distance(), album, mapping={items[0]: chapter}, extra_items=[items[1]])
+    distance = Distance()
+    distance.add("tracks", 1.0)
+    match = AlbumMatch(distance, album, mapping={items[0]: chapter}, extra_items=[items[1]])
 
     plugin.on_album_matched(match)
 
     expected = ["file 1", "file 2"] if data_source == "Audible" else ["Prologue"]
     assert [track.title for track in match.info.tracks] == expected
     assert [track.title for track in match.mapping.values()] == expected
+    # The files match themselves perfectly, so the distance must have been calculated again
+    assert (match.distance["tracks"] > 0) == (data_source == "YAML")

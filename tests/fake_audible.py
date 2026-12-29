@@ -15,6 +15,8 @@ class FakeAudible:
         self._books = {}
         self._chapters = {}
         self._latest = {}
+        self._accurate_chapters = {}
+        self.chapters_error = None
         self.latest_data_error = None
         self._search_results = []
         self.requests: list[str] = []
@@ -34,6 +36,7 @@ class FakeAudible:
         without=(),
         in_search=True,
         latest=None,
+        accurate_chapters=True,
         **fields,
     ):
         """Register a book.
@@ -67,6 +70,7 @@ class FakeAudible:
             del book[name]
         self._books[region, asin] = book
         self._latest[region, asin] = latest or {}
+        self._accurate_chapters[region, asin] = accurate_chapters
         self._chapters[region, asin] = chapters
         if in_search:
             self._search_results.append((region, asin))
@@ -124,6 +128,8 @@ class FakeAudible:
         return {"products": products}
 
     def _chapter_info(self, key):
+        if self.chapters_error:
+            raise self.chapters_error
         titles = self._chapters.get(key)
         if titles is None:
             return None
@@ -132,7 +138,7 @@ class FakeAudible:
             "region": key[0],
             "brandIntroDurationMs": 0,
             "brandOutroDurationMs": 0,
-            "isAccurate": True,
+            "isAccurate": self._accurate_chapters[key],
             "runtimeLengthMs": 1000 * len(titles),
             "runtimeLengthSec": len(titles),
             "chapters": [

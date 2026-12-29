@@ -60,17 +60,18 @@ class Audible(MetadataSourcePlugin):
         self.cover_art_urls = {}
         # stores paths of downloaded cover art to be used during import
         self.cover_art = {}
-        # Region of the book being prompted for, if it isn't the configured one. Beets doesn't say which book an ID
-        # entered at the prompt is for, so this is how album_for_id() knows.
-        self.prompt_region = None
-        # Like prompt_region, but for whether to fetch the latest data
-        self.prompt_fetch_latest = False
+        # album_for_id() isn't told which book an ID is for, but needs to know its region. These are the first item of
+        # the book being prompted for, and of each book which already had an ID, such as when re-importing the library.
+        # Lookups run in another thread than prompts, so a book's own ID must not depend on the current prompt.
+        self.prompt_item = None
+        self.item_by_id = {}
         # First file of each book for which the latest data was requested at the prompt
         self.fetch_latest_for = set()
 
         self.register_listener("write", self.on_write)
         self.register_listener("import_task_files", self.on_import_task_files)
         self.register_listener("album_matched", self.on_album_matched)
+        self.register_listener("import_task_start", self.on_import_task_start)
         self.register_listener("before_choose_candidate", self.before_choose_candidate_event)
 
         if self.config["fetch_art"]:
@@ -167,13 +168,14 @@ class Audible(MetadataSourcePlugin):
         # Strip "(unabridged)" or "(abridged)"
         query = re.sub(r"(?i)\((unabridged|abridged)\)", "", query)
 
-        # The book level region has a higher priority than the config level.
-        region = get_item_region(items[0])
-        if region is None:
-            region = self.config["region"].get()
-
+        region = self.get_region(items[0])
         self._log.debug("Searching Audible for {} in the '{}' region", query, region)
-        return self.get_albums(query, region, fetch_latest=self.should_fetch_latest(items))
+        albums = self.get_albums(query, region, fetch_latest=self.should_fetch_latest(items[0]))
+        # on_album_matched() would do this too, but only after Beets has compared all chapters with all files, which is
+        # slow, and after it has applied the match.ignored setting
+        for album_info in albums:
+            self.maybe_align_tracks_with_items(album_info, items)
+        return albums
 
     def maybe_align_tracks_with_items(self, album_info, items) -> bool:
         """Replace the chapters from Audible with the files being imported, unless there is one file per chapter.
@@ -185,8 +187,6 @@ class Audible(MetadataSourcePlugin):
             return False
 
         if self.config["match_chapters"] and len(album_info.tracks) == len(items):
-            if album_info.get("is_chapter_data_accurate") is False:
-                self._log.warning("Chapter data for {} could be inaccurate.", album_info.album)
             return False
 
         common = {k: v for k, v in album_info.tracks[0].items() if k not in ("index", "length", "title")}
@@ -194,6 +194,7 @@ class Audible(MetadataSourcePlugin):
             TrackInfo(**common, title=item.title, length=item.length, index=index)
             for index, item in enumerate(sort_items(items), start=1)
         ]
+        album_info.is_chapter_data_accurate = None  # these aren't chapters anymore
         return True
 
     def get_album_from_yaml_metadata(self, data, items) -> AlbumInfo:
@@ -204,7 +205,7 @@ class Audible(MetadataSourcePlugin):
             Book.from_yaml(data),
             tracks,
             data_source="YAML",
-            include_narrator_in_artists=self.config["include_narrator_in_artists"].get(bool),
+            include_narrator_in_artists=bool(self.config["include_narrator_in_artists"]),
         )
 
     def album_for_id(self, album_id) -> AlbumInfo | None:
@@ -215,15 +216,16 @@ class Audible(MetadataSourcePlugin):
         asin = album_id
         self._log.debug("Searching for book {}", asin)
         try:
-            return self.get_album_info(
-                asin,
-                self.prompt_region or self.config["region"].get(),
-                fetch_latest=self.prompt_fetch_latest or self.config["fetch_latest_data"].get(bool),
-            )
+            item = self.item_by_id.get(asin, self.prompt_item)
+            return self.get_album_info(asin, self.get_region(item), fetch_latest=self.should_fetch_latest(item))
         except Exception:
             # TODO: handle errors properly and distinguish between general errors and 404s
             self._log.debug("Exception while getting book {}", asin, exc_info=True)
             return None
+
+    def albums_for_ids(self, ids) -> list[AlbumInfo | None]:
+        with ThreadPoolExecutor(MAX_PARALLEL_BOOKS) as executor:
+            return list(executor.map(self.album_for_id, ids))
 
     def get_albums(self, query, region, *, fetch_latest=False) -> list[AlbumInfo]:
         """Returns a list of AlbumInfo objects for an Audible search query."""
@@ -268,7 +270,7 @@ class Audible(MetadataSourcePlugin):
 
         original_date = None
         if self.config["goodreads_apikey"]:
-            api_key = self.config["goodreads_apikey"].as_str()
+            api_key = str(self.config["goodreads_apikey"].get())
             try:
                 original_date = get_original_date(api_key, self._log, asin, ", ".join(book.authors), book.title)
             except Exception as e:
@@ -279,7 +281,7 @@ class Audible(MetadataSourcePlugin):
             # Beets ignores albums without tracks
             chapters.chapters or [Chapter(book.title, book.length)],
             data_source=self.data_source,
-            include_narrator_in_artists=self.config["include_narrator_in_artists"].get(bool),
+            include_narrator_in_artists=bool(self.config["include_narrator_in_artists"]),
             original_date=original_date,
             is_chapter_data_accurate=chapters.is_accurate,
         )
@@ -392,6 +394,9 @@ class Audible(MetadataSourcePlugin):
         # manual ASIN matches can align against the full import task.
         all_items = match.items + match.extra_items
         if not self.maybe_align_tracks_with_items(match.info, all_items):
+            uses_chapters = self.config["match_chapters"] and len(match.info.tracks) == len(all_items)
+            if uses_chapters and match.info.get("is_chapter_data_accurate") is False:
+                self._log.warning("Chapter data for {} could be inaccurate.", match.info.album)
             return
 
         item_info_pairs, extra_items, extra_tracks = assign_items(all_items, match.info.tracks)
@@ -401,20 +406,35 @@ class Audible(MetadataSourcePlugin):
         match.distance = distance(get_most_common_tags(all_items), match.info, item_info_pairs, len(extra_items))
 
     def before_choose_candidate_event(self, session, task) -> list[PromptChoice]:
-        self.prompt_region = get_item_region(task.items[0])
-        self.prompt_fetch_latest = self.should_fetch_latest(task.items)
+        self.prompt_item = task.items[0]
         choices = [PromptChoice("n", "regioN switch", self.book_level_region_switch)]
-        if not self.prompt_fetch_latest:
+        if not self.should_fetch_latest(self.prompt_item):
             choices.append(PromptChoice("l", "fetch Latest data", self.fetch_latest_data))
         return choices
 
-    def should_fetch_latest(self, items) -> bool:
-        return self.config["fetch_latest_data"].get(bool) or items[0].path in self.fetch_latest_for
+    def on_import_task_start(self, session, task) -> None:
+        for item in task.items:
+            # Beets makes the paths of library items absolute when they are first read, but can't do so in the threads
+            # which look up metadata. The path would stay relative, and Beets would then treat the book as a duplicate
+            # of itself and may delete its files. So make sure to read them here first.
+            _ = item.path
+            if item.mb_albumid:
+                self.item_by_id[item.mb_albumid] = task.items[0]
+
+    def get_region(self, item) -> str:
+        """Get the region of a book from its first item. This has a higher priority than the configured region."""
+        return (item and get_item_region(item)) or self.config["region"].get()
+
+    def should_fetch_latest(self, item) -> bool:
+        requested = item is not None and item.path in self.fetch_latest_for
+        return requested or bool(self.config["fetch_latest_data"])
 
     def fetch_latest_data(self, session, task) -> None:
-        """Search again, asking Audnex to check Audible for newer data on the results."""
+        """Get the candidates again, asking Audnex to check Audible for newer data."""
         self.fetch_latest_for.add(task.items[0].path)
-        task.lookup_candidates(search_ids=[])
+        # Look up the same books instead of searching again, since they may come from an ID which the user entered
+        asins = [c.info.album_id for c in task.candidates if c.info.data_source == self.data_source]
+        task.lookup_candidates(search_ids=asins)
 
     def book_level_region_switch(self, session, task) -> None:
         """Prompts the book level region value"""

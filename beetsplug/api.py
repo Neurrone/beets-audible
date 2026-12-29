@@ -1,5 +1,6 @@
 import json
 import xml.etree.ElementTree as ET
+from http.client import HTTPException
 from time import sleep
 from urllib import parse, request
 from urllib.error import HTTPError
@@ -58,27 +59,26 @@ def search_goodreads(api_key: str, keywords: str) -> ET.Element:
 def get_book_info(asin: str, region: str, *, fetch_latest: bool = False) -> tuple[Book, BookChapters]:
     """Fetch a book and its chapters. The list of chapters is empty if Audnex doesn't have them.
 
-    If ``fetch_latest`` is set, ask Audnex to check Audible for newer data instead of using its saved copy.
+    If ``fetch_latest`` is set, ask Audnex to check Audible for newer data. Its saved copy is used if this fails.
     """
-    book_response = _request_audnex(f"books/{asin}", region, fetch_latest)
-    book = Book.from_audnex(book_response)
+    if fetch_latest:
+        try:
+            return _request_book(asin, f"region={region}&update=1", num_attempts=1)
+        except Exception as e:
+            log.warning("Could not get the latest data for {}, using the copy saved by Audnex: {!r}", asin, e)
+    return _request_book(asin, f"region={region}")
+
+
+def _request_book(asin: str, query: str, *, num_attempts: int = 3) -> tuple[Book, BookChapters]:
+    url = f"{AUDNEX_ENDPOINT}/books/{asin}"
+    book = Book.from_audnex(json.loads(make_request(f"{url}?{query}", num_attempts=num_attempts)))
     try:
-        chapter_response = _request_audnex(f"books/{asin}/chapters", region, fetch_latest)
+        chapters = json.loads(make_request(f"{url}/chapters?{query}", num_attempts=num_attempts))
     except HTTPError as e:
         if e.code != 404:
             raise
         return book, BookChapters([])
-    return book, BookChapters.from_audnex(chapter_response)
-
-
-def _request_audnex(path: str, region: str, fetch_latest: bool) -> dict:
-    url = f"{AUDNEX_ENDPOINT}/{path}?region={region}"
-    if fetch_latest:
-        try:
-            return json.loads(make_request(f"{url}&update=1", num_attempts=1))
-        except OSError:
-            log.debug("Could not get the latest data for {}, using the copy saved by Audnex", path)
-    return json.loads(make_request(url))
+    return book, BookChapters.from_audnex(chapters)
 
 
 def get_audible_album_url(asin: str, region: str) -> str:
@@ -87,7 +87,10 @@ def get_audible_album_url(asin: str, region: str) -> str:
 
 def get_audible_album_region(url: str) -> str | None:
     """Get the region of an Audible URL, which may be a bare domain like "audible.com"."""
-    host = parse.urlsplit(url if "://" in url else f"//{url}").hostname or ""
+    try:
+        host = parse.urlsplit(url if "://" in url else f"//{url}").hostname or ""
+    except ValueError:  # not a valid URL
+        return None
     for region, domain in AUDIBLE_DOMAINS.items():
         if host == domain or host.endswith(f".{domain}"):
             return region
@@ -104,7 +107,7 @@ def make_request(url: str, *, num_attempts: int = 3) -> bytes:
         try:
             with request.urlopen(req, timeout=TIMEOUT) as response:
                 return response.read()
-        except OSError as e:  # includes HTTPError, URLError and timeouts
+        except (OSError, HTTPException) as e:  # OSError includes HTTPError, URLError and timeouts
             if isinstance(e, HTTPError):
                 e.close()  # it holds the connection open
             if isinstance(e, HTTPError) and e.code < 500 and e.code != 429:

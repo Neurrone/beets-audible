@@ -1,4 +1,5 @@
 import io
+from http.client import IncompleteRead
 from urllib.error import HTTPError, URLError
 
 import pytest
@@ -51,6 +52,12 @@ def test_retries_connection_errors(server):
     assert api.make_request("https://test") == b"ok"
 
 
+def test_retries_incomplete_responses(server):
+    server.responses = [IncompleteRead(b""), b"ok"]
+
+    assert api.make_request("https://test") == b"ok"
+
+
 def test_gives_up_after_three_attempts(server):
     server.responses = [http_error(500)] * 3
 
@@ -80,6 +87,7 @@ def test_album_url_round_trips_to_its_region(region):
         ("https://www.audible.co.uk/pd/B1?ref=x", "uk"),
         ("https://example.com/pd/B1", None),
         ("", None),
+        ("http://[invalid", None),
     ],
 )
 def test_region_of_other_urls(url, region):

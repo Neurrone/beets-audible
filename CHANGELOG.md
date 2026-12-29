@@ -14,6 +14,8 @@
 
 ### Fix
 
+- Fix books being treated as duplicates of themselves when re-importing them from the library with `beet import -L`. Choosing to remove the old copy could delete the audio files
+- Look up each book in its own region when re-importing from the library
 - Fix crash when switching a book's region during import. IDs entered at the prompt are now also looked up in that region. Fixes #88
 - Fix crash when the `embedart` plugin is enabled. Fixes #60
 - Number tracks correctly when file names aren't zero-padded (1, 2, 10 instead of 1, 10, 2)

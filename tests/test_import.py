@@ -1,7 +1,8 @@
 """End-to-end tests: run ``beet import`` on real files, faking only the network and the keyboard."""
 
+import io
 import textwrap
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 import beets.plugins
 import mediafile
@@ -310,6 +311,154 @@ class TestLatestData(ImportHelper):
 
         assert self.imported() == [("B1", "Old")]
 
+    @pytest.mark.parametrize("latest", [{"publisherName": None, "authors": None}, {"releaseDate": "unknown"}])
+    def test_falls_back_if_latest_data_is_unusable(self, latest):
+        self.audible.add_book("B2", "Entered", publisherName="Old", latest=latest, in_search=False)
+
+        self.run_import("l", "i", "B2", "a")
+
+        assert self.imported() == [("B2", "Old")]
+
+    def test_prompt_choice_keeps_entered_asin(self):
+        self.audible.add_book("B2", "Entered", publisherName="Old", latest={"publisherName": "New"}, in_search=False)
+
+        self.run_import("i", "B2", "l", "a")
+
+        assert self.imported() == [("B2", "New")]
+
+
+class TestLibraryReimport(ImportHelper):
+    """With ``beet import -L``, books already have an ID, which Beets looks up before showing the prompt."""
+
+    db_on_disk = True  # IDs are looked up in another thread, which can't access an in-memory database
+
+    def reimport(self, *answers, **audible_options):
+        self.config["audible"].set(audible_options)
+        for answer in answers:
+            self.io.addinput(answer)
+        self.run_command("import", "-L")
+
+    def imported(self):
+        return sorted((item.asin, item.region, item.label) for item in self.lib.items())
+
+    def test_book_is_not_a_duplicate_of_itself(self, audible):
+        """Beets used to offer to remove the "old" files, which were the only ones."""
+        audible.add_book("B1", "A Book")
+        self.add_files("a", **TAGS)
+        self.run_import("a")
+        [path] = [item.filepath for item in self.lib.items()]
+
+        self.reimport("a")
+
+        assert [item.filepath for item in self.lib.items()] == [path]
+        assert path.exists()
+
+    def test_switching_region(self, audible):
+        audible.add_book("B1", "A Book", publisherName="US")
+        audible.add_book("B1", "A Book", region="uk", publisherName="UK")
+        self.add_files("a", **TAGS)
+        self.run_import("a")
+
+        self.reimport("n", "uk", "a")
+
+        # Beets keeps the previous value of custom fields such as the region when re-importing, so only check the label
+        assert [item.label for item in self.lib.items()] == ["UK"]
+
+    def test_latest_data(self, audible):
+        audible.add_book("B1", "A Book", publisherName="Old", latest={"publisherName": "New"})
+        self.add_files("a", **TAGS)
+        self.run_import("a")
+
+        self.reimport("l", "a")
+
+        assert self.imported() == [("B1", "us", "New")]
+
+    def test_books_keep_their_own_region(self, audible):
+        for region in ("us", "uk"):
+            audible.add_book("B1", "A Book", region=region, publisherName=f"Publisher {region}")
+            audible.add_book("B2", "Another", region=region, publisherName=f"Publisher {region}")
+        self.add_files("a", folder="1", **TAGS)
+        self.add_files("b", folder="2", **TAGS | {"album": "Another"})
+        self.run_import("n", "uk", "i", "B1", "a", "i", "B2", "a")
+        before = [("B1", "uk", "Publisher uk"), ("B2", "us", "Publisher us")]
+        assert self.imported() == before
+
+        # Near perfect matches are applied without a prompt, using only the lookup by ID
+        self.config["import"]["timid"] = False
+        self.reimport()
+
+        assert self.imported() == before
+
+
+class TestMetadata(ImportHelper):
+    SERIES = {"seriesPrimary": {"name": "A Series", "position": "2"}}  # noqa: RUF012
+
+    def import_book(self, audible, title="A Book", *, options=None, **fields):
+        audible.add_book("B1", title, **fields)
+        self.add_files("a", **TAGS)
+        self.run_import("a", **options or {})
+        return self.lib.items().get()
+
+    @pytest.mark.parametrize(("keep", "album"), [(True, "A Book, Book 2"), (False, "A Book")])
+    def test_keep_series_reference_in_title(self, audible, keep, album):
+        options = {"keep_series_reference_in_title": keep}
+
+        assert self.import_book(audible, "A Book, Book 2", options=options, **self.SERIES).album == album
+
+    @pytest.mark.parametrize(("keep", "subtitle"), [(True, "A Series, Book 2"), (False, None)])
+    def test_keep_series_reference_in_subtitle(self, audible, keep, subtitle):
+        options = {"keep_series_reference_in_subtitle": keep}
+        item = self.import_book(audible, subtitle="A Series, Book 2", options=options, **self.SERIES)
+
+        assert (item.subtitle or None) == subtitle
+
+    # 1 and 0 are used by some existing configurations
+    @pytest.mark.parametrize(
+        ("include", "artist"),
+        [(True, "Ann Author, Ned Narrator"), (1, "Ann Author, Ned Narrator"), (False, "Ann Author"), (0, "Ann Author")],
+    )
+    def test_include_narrator_in_artists(self, audible, include, artist):
+        assert self.import_book(audible, options={"include_narrator_in_artists": include}).artist == artist
+
+    def test_goodreads_key_with_only_digits(self, audible):
+        audible.goodreads_date = (1937, 9, 21)
+
+        assert self.import_book(audible, options={"goodreads_apikey": 123}).original_year == 1937
+
+    def test_missing_cover(self, audible):
+        self.import_book(audible, without=["image"])
+
+        assert self.lib.albums().get().artpath is None
+
+    def test_unreleased_books_are_not_offered(self, audible):
+        audible.add_book("B0", "A Book", releaseDate="2999-01-01T00:00:00.000Z")
+
+        assert self.import_book(audible).asin == "B1"
+        assert not any("B0" in url for url in audible.requests)
+
+    def test_only_missing_chapters_are_ignored(self, audible):
+        """Other errors may be temporary, so don't pretend that the book has no chapters."""
+        audible.chapters_error = HTTPError("https://test", 500, "error", {}, io.BytesIO())
+        audible.add_book("B1", "A Book")
+        self.add_files("a", **TAGS)
+
+        self.run_import("s")
+
+        assert "No matching release found" in self.io.getoutput()
+
+    @pytest.mark.parametrize(
+        ("files", "accurate", "warns"),
+        [(["a"], False, True), (["a"], True, False), (["a", "b"], False, False)],
+        ids=["inaccurate", "accurate", "chapters-not-used"],
+    )
+    def test_warns_about_inaccurate_chapters(self, audible, caplog, files, accurate, warns):
+        audible.add_book("B1", "A Book", accurate_chapters=accurate)
+        self.add_files(*files, **TAGS)
+
+        self.run_import("a")
+
+        assert ("could be inaccurate" in caplog.text) == warns
+
 
 class TestEmbedArt(ImportHelper):
     other_plugins = ("embedart",)
@@ -413,11 +562,12 @@ class TestMetadataYml(ImportHelper):
 
         assert mediafile.MediaFile(self.lib.items().get().filepath).series_position == "1"
 
-    def test_quoted_release_date(self, audible):
+    @pytest.mark.parametrize("value", ['"2008-08-19"', "2008-08-19 01:02:03", "2008-08-19T00:00:00.000Z"])
+    def test_release_date_formats(self, audible, value):
         self.add_files("a", **TAGS)
         self.add_metadata()
         path = self.source / "Folder" / "metadata.yml"
-        path.write_text(path.read_text(encoding="utf-8").replace("2008-08-19", '"2008-08-19"'), encoding="utf-8")
+        path.write_text(path.read_text(encoding="utf-8").replace("2008-08-19", value), encoding="utf-8")
 
         self.run_import("a")
 
