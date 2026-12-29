@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.8.0 (unreleased)
+
+### Breaking Changes
+
+- Update to require Beets 2.15.0
+- Require Python `>=3.11.5`, following Beets
+
 ## v1.7.1 (2026-09-16)
 
 ### Fix

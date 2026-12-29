@@ -86,7 +86,7 @@ To run from source, see [development setup](development.md)
    services:
      beets:
        # pinning because of breaking changes in the lscr.io images even on the same minor version
-       image: lscr.io/linuxserver/beets:2.14.0-ls352
+       image: lscr.io/linuxserver/beets:2.15.0-ls367
        container_name: beets-audible
        environment:
          # Update as needed
