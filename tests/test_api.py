@@ -1,0 +1,73 @@
+import io
+from urllib.error import HTTPError, URLError
+
+import pytest
+
+from beetsplug import api
+
+
+@pytest.fixture
+def server(monkeypatch):
+    """Queue responses for make_request() and record how long it sleeps between attempts."""
+
+    class Server:
+        def __init__(self):
+            self.responses = []
+            self.sleeps = []
+
+        def urlopen(self, request):
+            response = self.responses.pop(0)
+            if isinstance(response, Exception):
+                raise response
+            return io.BytesIO(response)
+
+    server = Server()
+    monkeypatch.setattr(api.request, "urlopen", server.urlopen)
+    monkeypatch.setattr(api, "sleep", server.sleeps.append)
+    return server
+
+
+def http_error(code, **headers):
+    return HTTPError("https://test", code, "error", {k.replace("_", "-"): v for k, v in headers.items()}, None)
+
+
+@pytest.mark.xfail(strict=True, reason="the second retry does not wait, as the delay is multiplied by 0")
+def test_retries_server_errors_with_increasing_delay(server):
+    server.responses = [http_error(500), http_error(500), b"ok"]
+
+    assert api.make_request("https://test") == b"ok"
+    assert 0 < server.sleeps[0] <= server.sleeps[1]
+
+
+def test_waits_as_long_as_the_rate_limit_asks(server):
+    server.responses = [http_error(429, retry_after="7"), b"ok"]
+
+    assert api.make_request("https://test") == b"ok"
+    assert server.sleeps == [8]
+
+
+@pytest.mark.xfail(strict=True, reason="only HTTPError is retried")
+def test_retries_connection_errors(server):
+    server.responses = [URLError("connection reset"), b"ok"]
+
+    assert api.make_request("https://test") == b"ok"
+
+
+def test_gives_up_after_three_attempts(server):
+    server.responses = [http_error(500)] * 3
+
+    with pytest.raises(HTTPError):
+        api.make_request("https://test")
+
+
+def test_does_not_retry_missing_books(server):
+    server.responses = [http_error(404)]
+
+    with pytest.raises(HTTPError):
+        api.make_request("https://test")
+    assert server.sleeps == []
+
+
+@pytest.mark.parametrize("region", api.AUDIBLE_REGIONS)
+def test_album_url_round_trips_to_its_region(region):
+    assert api.get_audible_album_region(api.get_audible_album_url("B1", region)) == region

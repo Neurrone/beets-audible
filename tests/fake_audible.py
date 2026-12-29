@@ -1,0 +1,103 @@
+"""An in-memory stand-in for the Audible, Audnex and cover image servers."""
+
+import io
+import json
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlparse
+
+SEARCH_HOSTS = {"api.audible.com": "us", "api.audible.co.uk": "uk"}
+
+
+class FakeAudible:
+    """Serves registered books by replacing ``urlopen``, so all of the plugin's own code still runs."""
+
+    def __init__(self):
+        self._books = {}
+        self._chapters = {}
+        self._search_results = []
+        self.requests: list[str] = []
+        self.searches: list[tuple[str, str]] = []
+        self.unexpected: list[str] = []
+
+    def add_book(self, asin, title, *, region="us", chapters=("Chapter 1",), without=(), in_search=True, **fields):
+        """Register a book.
+
+        ``chapters`` holds titles, or None for a book without chapter data (Audnex answers 404).
+        ``without`` names response fields to leave out.
+        ``in_search=False`` makes the book reachable only by its ASIN.
+        """
+        book = {
+            "asin": asin,
+            "title": title,
+            "region": region,
+            "authors": [{"asin": "A1", "name": "Ann Author"}],
+            "narrators": [{"name": "Ned Narrator"}],
+            "genres": [
+                {"asin": "G1", "name": "Fantasy", "type": "genre"},
+                {"asin": "G2", "name": "Epic", "type": "tag"},
+            ],
+            "description": "A summary.",
+            "summary": "<p>A <b>great</b> summary.</p>",
+            "formatType": "unabridged",
+            "image": "https://img.test/cover.jpg",
+            "language": "english",
+            "publisherName": "Publisher",
+            "releaseDate": "2020-01-02T00:00:00.000Z",
+            "runtimeLengthMin": 1,
+            **fields,
+        }
+        for name in without:
+            del book[name]
+        self._books[region, asin] = book
+        self._chapters[region, asin] = chapters
+        if in_search:
+            self._search_results.append((region, asin))
+
+    def urlopen(self, request):
+        url = request.full_url
+        self.requests.append(url)
+        parsed = urlparse(url)
+        query = {key: values[0] for key, values in parse_qs(parsed.query).items()}
+        if parsed.netloc in SEARCH_HOSTS and parsed.path == "/1.0/catalog/products":
+            return self._json(self._search(SEARCH_HOSTS[parsed.netloc], query["keywords"]))
+        if parsed.netloc == "api.audnex.us":
+            key = (query["region"], parsed.path.split("/")[2])
+            body = self._chapter_info(key) if parsed.path.endswith("/chapters") else self._books.get(key)
+            if body is None:
+                raise HTTPError(url, 404, "Not Found", {}, None)
+            return self._json(body)
+        if parsed.netloc == "img.test":
+            return io.BytesIO(b"cover image")
+        self.unexpected.append(url)
+        raise AssertionError(f"unexpected request: {url}")
+
+    @staticmethod
+    def _json(body):
+        return io.BytesIO(json.dumps(body).encode())
+
+    def _search(self, region, keywords):
+        self.searches.append((region, keywords))
+        products = [
+            {"asin": asin, "release_date": self._books[book_region, asin]["releaseDate"][:10]}
+            for book_region, asin in self._search_results
+            if book_region == region
+        ]
+        return {"products": products}
+
+    def _chapter_info(self, key):
+        titles = self._chapters.get(key)
+        if titles is None:
+            return None
+        return {
+            "asin": key[1],
+            "region": key[0],
+            "brandIntroDurationMs": 0,
+            "brandOutroDurationMs": 0,
+            "isAccurate": True,
+            "runtimeLengthMs": 1000 * len(titles),
+            "runtimeLengthSec": len(titles),
+            "chapters": [
+                {"title": title, "lengthMs": 1000, "startOffsetMs": 1000 * i, "startOffsetSec": i}
+                for i, title in enumerate(titles)
+            ],
+        }
