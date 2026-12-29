@@ -14,6 +14,8 @@ class FakeAudible:
     def __init__(self):
         self._books = {}
         self._chapters = {}
+        self._latest = {}
+        self.latest_data_error = None
         self._search_results = []
         self.requests: list[str] = []
         self.searches: list[tuple[str, str]] = []
@@ -22,11 +24,23 @@ class FakeAudible:
         self.goodreads_date = None
         self.goodreads_error = None
 
-    def add_book(self, asin, title, *, region="us", chapters=("Chapter 1",), without=(), in_search=True, **fields):
+    def add_book(
+        self,
+        asin,
+        title,
+        *,
+        region="us",
+        chapters=("Chapter 1",),
+        without=(),
+        in_search=True,
+        latest=None,
+        **fields,
+    ):
         """Register a book.
 
         ``chapters`` holds titles, or None for a book without chapter data (Audnex answers 404).
         ``without`` names response fields to leave out.
+        ``latest`` holds fields which differ on Audible, and are only returned when asking for the latest data.
         ``in_search=False`` makes the book reachable only by its ASIN.
         """
         book = {
@@ -52,6 +66,7 @@ class FakeAudible:
         for name in without:
             del book[name]
         self._books[region, asin] = book
+        self._latest[region, asin] = latest or {}
         self._chapters[region, asin] = chapters
         if in_search:
             self._search_results.append((region, asin))
@@ -65,10 +80,15 @@ class FakeAudible:
             return self._json(self._search(SEARCH_HOSTS[parsed.netloc], query["keywords"]))
         if parsed.netloc == "api.audnex.us":
             key = (query["region"], parsed.path.split("/")[2])
+            latest = {}
+            if query.get("update") == "1":
+                if self.latest_data_error:
+                    raise self.latest_data_error
+                latest = self._latest.get(key, {})
             body = self._chapter_info(key) if parsed.path.endswith("/chapters") else self._books.get(key)
             if body is None:
                 raise HTTPError(url, 404, "Not Found", {}, io.BytesIO())
-            return self._json(body)
+            return self._json(body | latest)
         if parsed.netloc == "www.goodreads.com" and self.goodreads_error:
             raise self.goodreads_error
         if parsed.netloc == "www.goodreads.com" and self.goodreads_date:

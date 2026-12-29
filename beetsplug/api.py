@@ -55,17 +55,30 @@ def search_goodreads(api_key: str, keywords: str) -> ET.Element:
     return ET.fromstring(make_request(url))
 
 
-def get_book_info(asin: str, region: str) -> tuple[Book, BookChapters]:
-    """Fetch a book and its chapters. The list of chapters is empty if Audnex doesn't have them."""
-    book_response = json.loads(make_request(f"{AUDNEX_ENDPOINT}/books/{asin}?region={region}&update=1"))
+def get_book_info(asin: str, region: str, *, fetch_latest: bool = False) -> tuple[Book, BookChapters]:
+    """Fetch a book and its chapters. The list of chapters is empty if Audnex doesn't have them.
+
+    If ``fetch_latest`` is set, ask Audnex to check Audible for newer data instead of using its saved copy.
+    """
+    book_response = _request_audnex(f"books/{asin}", region, fetch_latest)
     book = Book.from_audnex(book_response)
     try:
-        chapter_response = json.loads(make_request(f"{AUDNEX_ENDPOINT}/books/{asin}/chapters?region={region}&update=1"))
+        chapter_response = _request_audnex(f"books/{asin}/chapters", region, fetch_latest)
     except HTTPError as e:
         if e.code != 404:
             raise
         return book, BookChapters([])
     return book, BookChapters.from_audnex(chapter_response)
+
+
+def _request_audnex(path: str, region: str, fetch_latest: bool) -> dict:
+    url = f"{AUDNEX_ENDPOINT}/{path}?region={region}"
+    if fetch_latest:
+        try:
+            return json.loads(make_request(f"{url}&update=1", num_attempts=1))
+        except OSError:
+            log.debug("Could not get the latest data for {}, using the copy saved by Audnex", path)
+    return json.loads(make_request(url))
 
 
 def get_audible_album_url(asin: str, region: str) -> str:
@@ -81,9 +94,8 @@ def get_audible_album_region(url: str) -> str | None:
     return None
 
 
-def make_request(url: str) -> bytes:
-    """Request a url and return the response, trying up to 3 times in case of failure."""
-    num_attempts = 3
+def make_request(url: str, *, num_attempts: int = 3) -> bytes:
+    """Request a url and return the response, trying again in case of failure."""
     sleep_time = 2
     # Circumvent audnex's user-agent blocking
     req = request.Request(url, headers={"User-Agent": USER_AGENT})

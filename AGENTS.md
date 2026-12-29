@@ -26,6 +26,7 @@ Target Python >=3.11.5. Follow Ruff formatting and linting defaults configured i
 - `beetsplug/api.py` wraps Audible/Audnex HTTP calls (`search_audible()`, `get_book_info()`, `make_request()`) with retry logic and multi-region (us/uk/ca/au/de/es/fr/in/it/jp) support. `beetsplug/book.py` holds the data models (`Book`, `BookChapters`) and parses responses and `metadata.yml` into them. `beetsplug/album_info.py` converts them to the `AlbumInfo` that Beets uses, without doing any IO. `beetsplug/goodreads.py` optionally enriches original publication dates.
 - Metadata sources are consulted in order: `metadata.yml` in the folder, then embedded album/artist tags, then folder name as a last resort.
 - Chapter matching keeps Audible chapter data when `match_chapters: true` and the track count equals Audible’s chapter count. Otherwise, tracks are rebuilt from naturally sorted local files to match import items; chapter inaccuracy is currently warned about.
+- Audnex returns its saved copy of a book unless `fetch_latest_data` is set or `L` is pressed at the prompt, which send `update=1` and fall back to the saved copy on failure.
 - Region precedence: per-book override during import (`N` prompt) beats WOAF-derived region, which beats the global config value.
 - Custom tags rely on `mediafile.MediaField` with per-format mapping (MP3 TSOA/MVNM/MVIN/TIT3, M4B soal/©mvn/SERIES-PART/custom subtitle tags, `stik`, `shwm`, WOAF via custom freeform tag). WOAF writes are disabled for MP3 until issue #71 is resolved.
 

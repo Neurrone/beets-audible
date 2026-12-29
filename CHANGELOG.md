@@ -8,6 +8,10 @@
 - Require Python `>=3.11.5`, following Beets
 - If Beets' `match.ignored` setting contains `missing_tracks` or `unmatched_tracks`, books whose number of files differs from the number of chapters on Audible are now always hidden. Remove these from the setting, which is empty by default
 
+### Changes
+
+- Use the book data saved by Audnex by default, instead of asking it to check Audible for newer data every time. This was slow and could cause errors. To get the latest data, press `L` at the import prompt for a single book, or set the new `fetch_latest_data` option. The saved copy is used if this fails. Fixes #78, thanks to @chancez for the idea
+
 ### Fix
 
 - Fix crash when switching a book's region during import. IDs entered at the prompt are now also looked up in that region. Fixes #88

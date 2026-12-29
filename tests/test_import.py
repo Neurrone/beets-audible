@@ -254,6 +254,63 @@ class TestPrompts(ImportHelper):
         assert self.titles() == ["a", "b"]
 
 
+class TestLatestData(ImportHelper):
+    @pytest.fixture(autouse=True)
+    def _outdated_book(self, _source, audible):
+        self.audible = audible
+        audible.add_book("B1", "A Book", publisherName="Old", latest={"publisherName": "New"})
+        self.add_files("a", **TAGS)
+
+    def imported(self):
+        return [(item.asin, item.label) for item in self.lib.items()]
+
+    def test_saved_copy_is_used_by_default(self):
+        self.run_import("a")
+
+        assert self.imported() == [("B1", "Old")]
+        assert not any("update" in url for url in self.audible.requests)
+
+    def test_option(self):
+        self.run_import("a", fetch_latest_data=True)
+
+        assert self.imported() == [("B1", "New")]
+
+    def test_prompt_choice(self):
+        self.run_import("l", "a")
+
+        assert self.imported() == [("B1", "New")]
+
+    def test_prompt_choice_applies_to_entered_asin(self):
+        self.audible.add_book("B2", "Entered", publisherName="Old", latest={"publisherName": "New"}, in_search=False)
+
+        self.run_import("l", "i", "B2", "a")
+
+        assert self.imported() == [("B2", "New")]
+
+    def test_prompt_choice_only_applies_to_one_book(self):
+        self.add_files("b", folder="Folder 2", **TAGS | {"album": "Another"})
+        self.config["import"]["duplicate_action"] = "keep"
+
+        self.run_import("l", "a", "a")
+
+        assert sorted(self.imported()) == [("B1", "New"), ("B1", "Old")]
+
+    def test_prompt_choice_keeps_switched_region(self):
+        self.audible.add_book("UK1", "A Book", region="uk", publisherName="Old", latest={"publisherName": "New"})
+
+        self.run_import("n", "uk", "l", "a")
+
+        assert self.imported() == [("UK1", "New")]
+
+    def test_falls_back_to_saved_copy(self):
+        """Regression test for #78."""
+        self.audible.latest_data_error = URLError("Audible is unavailable")
+
+        self.run_import("l", "a")
+
+        assert self.imported() == [("B1", "Old")]
+
+
 class TestEmbedArt(ImportHelper):
     other_plugins = ("embedart",)
 

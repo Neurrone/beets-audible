@@ -50,6 +50,7 @@ class Audible(MetadataSourcePlugin):
                 "keep_series_reference_in_subtitle": True,
                 "goodreads_apikey": None,
                 "region": "us",
+                "fetch_latest_data": False,
             }
         )
         self.config["goodreads_apikey"].redact = True
@@ -62,6 +63,10 @@ class Audible(MetadataSourcePlugin):
         # Region of the book being prompted for, if it isn't the configured one. Beets doesn't say which book an ID
         # entered at the prompt is for, so this is how album_for_id() knows.
         self.prompt_region = None
+        # Like prompt_region, but for whether to fetch the latest data
+        self.prompt_fetch_latest = False
+        # First file of each book for which the latest data was requested at the prompt
+        self.fetch_latest_for = set()
 
         self.register_listener("write", self.on_write)
         self.register_listener("import_task_files", self.on_import_task_files)
@@ -168,7 +173,7 @@ class Audible(MetadataSourcePlugin):
             region = self.config["region"].get()
 
         self._log.debug("Searching Audible for {} in the '{}' region", query, region)
-        return self.get_albums(query, region)
+        return self.get_albums(query, region, fetch_latest=self.should_fetch_latest(items))
 
     def maybe_align_tracks_with_items(self, album_info, items) -> bool:
         """Replace the chapters from Audible with the files being imported, unless there is one file per chapter.
@@ -210,13 +215,17 @@ class Audible(MetadataSourcePlugin):
         asin = album_id
         self._log.debug("Searching for book {}", asin)
         try:
-            return self.get_album_info(asin, self.prompt_region or self.config["region"].get())
+            return self.get_album_info(
+                asin,
+                self.prompt_region or self.config["region"].get(),
+                fetch_latest=self.prompt_fetch_latest or self.config["fetch_latest_data"].get(bool),
+            )
         except Exception:
             # TODO: handle errors properly and distinguish between general errors and 404s
             self._log.debug("Exception while getting book {}", asin, exc_info=True)
             return None
 
-    def get_albums(self, query, region) -> list[AlbumInfo]:
+    def get_albums(self, query, region, *, fetch_latest=False) -> list[AlbumInfo]:
         """Returns a list of AlbumInfo objects for an Audible search query."""
 
         try:
@@ -237,7 +246,7 @@ class Audible(MetadataSourcePlugin):
 
         albums = []
         with ThreadPoolExecutor(MAX_PARALLEL_BOOKS) as executor:
-            futures = [executor.submit(self.get_album_info, asin, region) for asin in asins]
+            futures = [executor.submit(self.get_album_info, asin, region, fetch_latest=fetch_latest) for asin in asins]
             for asin, future in zip(asins, futures, strict=True):
                 try:
                     albums.append(future.result())
@@ -246,10 +255,10 @@ class Audible(MetadataSourcePlugin):
                     self._log.debug("Exception while getting book {}", asin, exc_info=True)
         return albums
 
-    def get_album_info(self, asin, region) -> AlbumInfo:
+    def get_album_info(self, asin, region, *, fetch_latest=False) -> AlbumInfo:
         """Returns an AlbumInfo object for a book given its asin."""
 
-        book, chapters = get_book_info(asin, region)
+        book, chapters = get_book_info(asin, region, fetch_latest=fetch_latest)
         if not self.config["keep_series_reference_in_title"]:
             book = strip_series_from_title(book)
         if not self.config["keep_series_reference_in_subtitle"]:
@@ -393,7 +402,19 @@ class Audible(MetadataSourcePlugin):
 
     def before_choose_candidate_event(self, session, task) -> list[PromptChoice]:
         self.prompt_region = get_item_region(task.items[0])
-        return [PromptChoice("n", "regioN switch", self.book_level_region_switch)]
+        self.prompt_fetch_latest = self.should_fetch_latest(task.items)
+        choices = [PromptChoice("n", "regioN switch", self.book_level_region_switch)]
+        if not self.prompt_fetch_latest:
+            choices.append(PromptChoice("l", "fetch Latest data", self.fetch_latest_data))
+        return choices
+
+    def should_fetch_latest(self, items) -> bool:
+        return self.config["fetch_latest_data"].get(bool) or items[0].path in self.fetch_latest_for
+
+    def fetch_latest_data(self, session, task) -> None:
+        """Search again, asking Audnex to check Audible for newer data on the results."""
+        self.fetch_latest_for.add(task.items[0].path)
+        task.lookup_candidates(search_ids=[])
 
     def book_level_region_switch(self, session, task) -> None:
         """Prompts the book level region value"""

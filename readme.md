@@ -50,6 +50,10 @@ To run from source, see [development setup](development.md)
      keep_series_reference_in_subtitle: true # set to false to remove subtitle if it contains the series name and the word book ex. "Book 1 in Great Series", "Great Series, Book 1"
      write_description_file: true # output desc.txt
      write_reader_file: true # output reader.txt
+     # Book data comes from Audnex, whose saved copy may be a few weeks old. Set this to true to always ask it to check
+     # Audible for newer data. This is slower, and the saved copy is used if it fails.
+     # To do this for a single book, leave this off and press L at the import prompt.
+     fetch_latest_data: false
      region:
        us # the region from which to obtain metadata can be omitted, by default it is "us"
        # pick one of the available values: au, ca, de, es, fr, in, it, jp, us, uk
@@ -134,7 +138,8 @@ If you're not getting a match for a book, try the following:
 3. Switch Audible service region to obtain metadata from:
    - Set `region` in the beets config.
    - Press `N` to set region for a book when Beets prompts you about not being able to find a match or if it is incorrect.
-4. Specify the book's data by using `metadata.yml` if it isn't on Audible (see the next section).
+4. If the right book is found but its data is outdated, such as chapters or a cover which are missing or were recently corrected, press `L` to fetch the latest data from Audible for that book.
+5. Specify the book's data by using `metadata.yml` if it isn't on Audible (see the next section).
 
 The plugin gets chapter data of each book and tries to match them to the imported files if and only if the number of imported files is the same as the number of chapters from Audible. This can fail and cause inaccurate track assignments if the lengths of the files don't match Audible's chapter data. If this happens, set the config option `match_chapters` to `false` temporarily and try again, and remember to uncomment that line once done.
 
