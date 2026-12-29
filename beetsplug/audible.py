@@ -420,7 +420,7 @@ class Audible(MetadataSourcePlugin):
 
 def sort_items(items) -> list:
     """Sort items by path, ignoring their existing track numbers. This also works for books with multiple discs."""
-    return os_sorted(items, key=lambda i: util.bytestring_path(i.path))
+    return os_sorted(items, key=lambda i: os.fsdecode(i.path))
 
 
 def get_item_region(item) -> str | None:

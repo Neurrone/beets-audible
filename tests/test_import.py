@@ -123,7 +123,6 @@ class TestImport(ImportHelper):
 
         assert [album.album for album in self.lib.albums()] == ["A Book"]
 
-    @known_bug("natsort does not sort bytes naturally")
     def test_unpadded_file_names_are_numbered_naturally(self, audible):
         audible.add_book("B1", "A Book")
         names = [f"part {n}" for n in range(1, 12)]

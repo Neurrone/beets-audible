@@ -6,8 +6,6 @@ from beets.library import Item
 
 from beetsplug.audible import Audible
 
-NATURAL_SORT_BUG = pytest.mark.xfail(strict=True, reason="natsort does not sort bytes naturally")
-
 
 @pytest.fixture
 def plugin():
@@ -21,15 +19,8 @@ def plugin():
         pytest.param(["A", "B"], ["1", "2"], False, ["1", "2"], id="match-chapters-off"),
         pytest.param(["A", "B", "C"], ["1", "2"], True, ["1", "2"], id="fewer-files"),
         pytest.param(["A"], ["2", "1"], True, ["1", "2"], id="unsorted-files"),
-        pytest.param(["A"], ["ch 10", "ch 2"], True, ["ch 2", "ch 10"], id="natural-order", marks=NATURAL_SORT_BUG),
-        pytest.param(
-            ["A"],
-            ["CD10/1", "CD2/10", "CD2/9"],
-            True,
-            ["CD2/9", "CD2/10", "CD10/1"],
-            id="multiple-discs",
-            marks=NATURAL_SORT_BUG,
-        ),
+        pytest.param(["A"], ["ch 10", "ch 2"], True, ["ch 2", "ch 10"], id="natural-order"),
+        pytest.param(["A"], ["CD10/1", "CD2/10", "CD2/9"], True, ["CD2/9", "CD2/10", "CD10/1"], id="multiple-discs"),
     ],
 )
 def test_track_titles(plugin, chapters, files, match_chapters, expected):
