@@ -12,11 +12,6 @@ from .audio import write_audio
 TAGS = {"album": "A Book", "artist": "Ann Author", "albumartist": "Ann Author"}
 
 
-def known_bug(reason):
-    """Expect a failure; once the bug is fixed the test fails until this marker is removed."""
-    return pytest.mark.xfail(strict=True, reason=reason)
-
-
 @pytest.mark.usefixtures("io")
 class ImportHelper(PluginTestHelper):
     plugin = "audible"
@@ -114,7 +109,15 @@ class TestImport(ImportHelper):
         assert audible.searches == [("us", "A Book")]
         assert self.titles() == ["a", "b"]
 
-    @known_bug("log messages are f-strings, but Beets formats them again")
+    @pytest.mark.parametrize("suffix", ["CD1", "disc 2", "Disk 3", "(Unabridged)"])
+    def test_search_leaves_out_edition_details(self, audible, suffix):
+        audible.add_book("B1", "A Book")
+        self.add_files("a", folder=f"A Book {suffix}")
+
+        self.run_import("a")
+
+        assert [keywords.strip() for _, keywords in audible.searches] == ["A Book"]
+
     def test_folder_name_with_braces(self, audible):
         """Audiobookshelf's folder convention puts the narrator in braces."""
         audible.add_book("B1", "A Book")
@@ -311,3 +314,14 @@ class TestMetadataYml(ImportHelper):
         self.run_import("a")
 
         assert mediafile.MediaFile(self.lib.items().get().filepath).series_position == "1"
+
+    def test_quoted_release_date(self, audible):
+        self.add_files("a", **TAGS)
+        self.add_metadata()
+        path = self.source / "Folder" / "metadata.yml"
+        path.write_text(path.read_text(encoding="utf-8").replace("2008-08-19", '"2008-08-19"'), encoding="utf-8")
+
+        self.run_import("a")
+
+        item = self.lib.items().get()
+        assert (item.year, item.month, item.day) == (2008, 8, 19)

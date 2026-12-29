@@ -73,7 +73,8 @@ class Book:
             genres=data["genres"],
             description=data["description"],
             publisher=data["publisher"],
-            release_date=data["releaseDate"],
+            # YAML turns this into a date, unless it is quoted
+            release_date=date.fromisoformat(str(data["releaseDate"])),
             language=data.get("language", "English"),
             subtitle=data.get("subtitle"),
             series=series,

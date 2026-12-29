@@ -49,6 +49,7 @@ def io(request, monkeypatch, capteesys):
 def audible(monkeypatch):
     fake = FakeAudible()
     monkeypatch.setattr("beetsplug.api.request.urlopen", fake.urlopen)
+    monkeypatch.setattr("beetsplug.api.sleep", lambda seconds: None)
     yield fake
     # The plugin catches broad exceptions, so an unexpected request wouldn't fail the test by itself.
     assert not fake.unexpected

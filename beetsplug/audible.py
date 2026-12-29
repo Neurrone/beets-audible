@@ -135,7 +135,7 @@ class Audible(MetadataSourcePlugin):
         """Returns a list of AlbumInfo objects for Audible search results
         matching an album and artist (if not various).
         """
-        folder_path = pathlib.Path(items[0].path.decode()).parent
+        folder_path = pathlib.Path(os.fsdecode(items[0].path)).parent
         yml_metadata_file_path = folder_path / "metadata.yml"
         if yml_metadata_file_path.is_file():
             self._log.debug("Reading data from metadata.yml")
@@ -150,7 +150,7 @@ class Audible(MetadataSourcePlugin):
         if not album and not artist:
             folder_name = folder_path.name
             self._log.warning(
-                f"Files missing album and artist tags. Attempting query based on folder name {folder_name}"
+                "Files missing album and artist tags. Attempting query based on folder name {}", folder_name
             )
             query = folder_name
         else:
@@ -158,7 +158,7 @@ class Audible(MetadataSourcePlugin):
 
         # Strip medium information from query, Things like "CD1" and "disk 1"
         # can also negate an otherwise positive result.
-        query = re.sub(r"(?i)\b(CD|disc)\s*\d+", "", query)
+        query = re.sub(r"(?i)\b(CD|dis[ck])\s*\d+", "", query)
         # Strip "(unabridged)" or "(abridged)"
         query = re.sub(r"(?i)\((unabridged|abridged)\)", "", query)
 
@@ -167,7 +167,7 @@ class Audible(MetadataSourcePlugin):
         if region is None:
             region = self.config["region"].get()
 
-        self._log.debug(f"Searching Audible for {query} in the '{region}' region")
+        self._log.debug("Searching Audible for {} in the '{}' region", query, region)
         return self.get_albums(query, region)
 
     def maybe_align_tracks_with_items(self, album_info, items) -> bool:
@@ -208,12 +208,12 @@ class Audible(MetadataSourcePlugin):
         or None if the book was not found.
         """
         asin = album_id
-        self._log.debug(f"Searching for book {asin}")
+        self._log.debug("Searching for book {}", asin)
         try:
             return self.get_album_info(asin, self.prompt_region or self.config["region"].get())
         except Exception:
             # TODO: handle errors properly and distinguish between general errors and 404s
-            self._log.debug(f"Exception while getting book {asin}", exc_info=True)
+            self._log.debug("Exception while getting book {}", asin, exc_info=True)
             return None
 
     def get_albums(self, query, region) -> list[AlbumInfo]:
@@ -320,7 +320,7 @@ class Audible(MetadataSourcePlugin):
             author = task.album.albumartist
             title = task.album.album
             if not cover_url:
-                self._log.debug(f"No cover art found for {title} by {author}.")
+                self._log.debug("No cover art found for {} by {}.", title, author)
                 return
 
             try:
@@ -328,7 +328,7 @@ class Audible(MetadataSourcePlugin):
                 self.cover_art[task] = cover_path
             except Exception:
                 self._log.warning(
-                    f"Error while downloading cover art for {title} by {author} from {cover_url}", exc_info=True
+                    "Error while downloading cover art for {} by {} from {}", title, author, cover_url, exc_info=True
                 )
 
     def fetch_image(self, url) -> bytes:
