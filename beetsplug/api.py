@@ -51,11 +51,16 @@ def search_goodreads(api_key: str, keywords: str) -> ET.Element:
 
 
 def get_book_info(asin: str, region: str) -> tuple[Book, BookChapters]:
+    """Fetch a book and its chapters. The list of chapters is empty if Audnex doesn't have them."""
     book_response = json.loads(make_request(f"{AUDNEX_ENDPOINT}/books/{asin}?region={region}&update=1"))
-    chapter_response = json.loads(make_request(f"{AUDNEX_ENDPOINT}/books/{asin}/chapters?region={region}&update=1"))
     book = Book.from_audnex(book_response)
-    book_chapters = BookChapters.from_audnex(chapter_response)
-    return book, book_chapters
+    try:
+        chapter_response = json.loads(make_request(f"{AUDNEX_ENDPOINT}/books/{asin}/chapters?region={region}&update=1"))
+    except HTTPError as e:
+        if e.code != 404:
+            raise
+        return book, BookChapters([])
+    return book, BookChapters.from_audnex(chapter_response)
 
 
 def get_audible_album_url(asin: str, region: str) -> str:

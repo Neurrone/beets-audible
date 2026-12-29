@@ -31,6 +31,7 @@ class Book:
     region: str | None = None
     cover_url: str | None = None
     summary_html: str | None = None
+    length: float = 0  # in seconds
 
     @classmethod
     def from_audnex(cls, data: dict) -> "Book":
@@ -44,7 +45,7 @@ class Book:
         return cls(
             title=data["title"],
             authors=[author["name"] for author in data["authors"]],
-            narrators=[narrator["name"] for narrator in data["narrators"]],
+            narrators=[narrator["name"] for narrator in data.get("narrators", [])],
             genres=[genre["name"] for genre in data.get("genres", []) if genre["type"] == "genre"],
             description=description,
             publisher=data["publisherName"],
@@ -54,8 +55,9 @@ class Book:
             series=series,
             asin=data["asin"],
             region=data["region"],
-            cover_url=data["image"],
+            cover_url=data.get("image"),
             summary_html=data["summary"],
+            length=data.get("runtimeLengthMin", 0) * 60,
         )
 
     @classmethod
@@ -87,7 +89,7 @@ class Chapter:
 @dataclass
 class BookChapters:
     chapters: list[Chapter]
-    is_accurate: bool
+    is_accurate: bool | None = None
 
     @classmethod
     def from_audnex(cls, data: dict) -> "BookChapters":

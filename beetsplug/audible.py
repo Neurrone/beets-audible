@@ -2,7 +2,7 @@ import datetime
 import os
 import pathlib
 import re
-import urllib.error
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from tempfile import NamedTemporaryFile
 
@@ -27,6 +27,9 @@ from .api import (
 )
 from .book import Book, Chapter
 from .goodreads import get_original_date
+
+# Books to fetch at the same time when searching
+MAX_PARALLEL_BOOKS = 5
 
 
 class Audible(MetadataSourcePlugin):
@@ -222,26 +225,26 @@ class Audible(MetadataSourcePlugin):
             self._log.warning("Could not connect to Audible API while searching for {0!r}", query, exc_info=True)
             return []
 
-        try:
-            products = results["products"]
-            today = datetime.datetime.now().strftime("%Y-%m-%d")
-            products_without_unreleased_entries = [p for p in products if p["release_date"] <= today]
-            if len(products_without_unreleased_entries) < len(products):
-                # see https://github.com/laxamentumtech/audnexus/issues/239
-                self._log.info(
-                    f"Excluded {len(products) - len(products_without_unreleased_entries)} books which have"
-                    f" not been released from consideration."
-                )
-            out = []
-            for p in products_without_unreleased_entries:
+        today = datetime.date.today().isoformat()
+        products = results.get("products", [])
+        # Products without a release date are excluded too
+        asins = [p["asin"] for p in products if p.get("release_date") and p["release_date"] <= today]
+        if len(asins) < len(products):
+            # see https://github.com/laxamentumtech/audnexus/issues/239
+            self._log.info(
+                "Excluded {} books which have not been released from consideration.", len(products) - len(asins)
+            )
+
+        albums = []
+        with ThreadPoolExecutor(MAX_PARALLEL_BOOKS) as executor:
+            futures = [executor.submit(self.get_album_info, asin, region) for asin in asins]
+            for asin, future in zip(asins, futures, strict=True):
                 try:
-                    out.append(self.get_album_info(p["asin"], region))
-                except urllib.error.HTTPError:
-                    self._log.debug("Error while fetching book information from Audnex", exc_info=True)
-            return out
-        except Exception:
-            self._log.warning("Error while fetching book information from Audnex", exc_info=True)
-            return []
+                    albums.append(future.result())
+                except Exception as e:
+                    self._log.warning("Skipping {}, as its information could not be fetched: {!r}", asin, e)
+                    self._log.debug("Exception while getting book {}", asin, exc_info=True)
+        return albums
 
     def get_album_info(self, asin, region) -> AlbumInfo:
         """Returns an AlbumInfo object for a book given its asin."""
@@ -257,11 +260,15 @@ class Audible(MetadataSourcePlugin):
         original_date = None
         if self.config["goodreads_apikey"]:
             api_key = self.config["goodreads_apikey"].as_str()
-            original_date = get_original_date(api_key, self._log, asin, ", ".join(book.authors), book.title)
+            try:
+                original_date = get_original_date(api_key, self._log, asin, ", ".join(book.authors), book.title)
+            except Exception as e:
+                self._log.warning("Could not get the original date of {} from Goodreads: {!r}", book.title, e)
 
         return build_album_info(
             book,
-            chapters.chapters,
+            # Beets ignores albums without tracks
+            chapters.chapters or [Chapter(book.title, book.length)],
             data_source=self.data_source,
             include_narrator_in_artists=self.config["include_narrator_in_artists"].get(bool),
             original_date=original_date,

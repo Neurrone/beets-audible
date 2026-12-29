@@ -18,6 +18,8 @@ class FakeAudible:
         self.requests: list[str] = []
         self.searches: list[tuple[str, str]] = []
         self.unexpected: list[str] = []
+        self.goodreads_date = None
+        self.goodreads_error = None
 
     def add_book(self, asin, title, *, region="us", chapters=("Chapter 1",), without=(), in_search=True, **fields):
         """Register a book.
@@ -66,6 +68,10 @@ class FakeAudible:
             if body is None:
                 raise HTTPError(url, 404, "Not Found", {}, None)
             return self._json(body)
+        if parsed.netloc == "www.goodreads.com" and self.goodreads_error:
+            raise self.goodreads_error
+        if parsed.netloc == "www.goodreads.com" and self.goodreads_date:
+            return self._goodreads()
         if parsed.netloc == "img.test":
             return io.BytesIO(b"cover image")
         self.unexpected.append(url)
@@ -74,6 +80,18 @@ class FakeAudible:
     @staticmethod
     def _json(body):
         return io.BytesIO(json.dumps(body).encode())
+
+    def _goodreads(self):
+        year, month, day = self.goodreads_date
+        return io.BytesIO(
+            f"""<r><search><total-results>1</total-results><results><work>
+            <original_publication_year>{year}</original_publication_year>
+            <original_publication_month>{month}</original_publication_month>
+            <original_publication_day>{day}</original_publication_day>
+            <best_book><id>1</id><title>A Book (A Series, #1)</title>
+            <author><name>Ann Author</name></author></best_book>
+            </work></results></search></r>""".encode()
+        )
 
     def _search(self, region, keywords):
         self.searches.append((region, keywords))

@@ -73,7 +73,7 @@ def build_album_info(
         album_fields |= {"cover_url": book.cover_url, "summary_html": book.summary_html}
 
     authors = ", ".join(book.authors)
-    artists = ", ".join([authors, ", ".join(book.narrators)]) if include_narrator_in_artists else authors
+    artists = ", ".join(book.authors + book.narrators) if include_narrator_in_artists else authors
     return AlbumInfo(
         tracks=[
             TrackInfo(

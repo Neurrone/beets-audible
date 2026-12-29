@@ -1,6 +1,7 @@
 """End-to-end tests: run ``beet import`` on real files, faking only the network and the keyboard."""
 
 import textwrap
+from urllib.error import URLError
 
 import mediafile
 import pytest
@@ -215,18 +216,21 @@ class TestPrompts(ImportHelper):
 
         assert self.titles() == ["a", "b"]
 
+    def test_goodreads_original_date(self, audible):
+        audible.goodreads_date = (1937, 9, 21)
+        audible.add_book("B1", "A Book")
+        self.add_files("a", **TAGS)
+
+        self.run_import("a", goodreads_apikey="key")
+
+        item = self.lib.items().get()
+        assert (item.year, item.original_year, item.original_month, item.original_day) == (2020, 1937, 9, 21)
+
 
 class TestIncompleteResponses(ImportHelper):
     """Audnex documents these fields as optional."""
 
-    @pytest.mark.parametrize(
-        "field",
-        [
-            "genres",
-            pytest.param("image", marks=known_bug("treated as required")),
-            pytest.param("narrators", marks=known_bug("treated as required")),
-        ],
-    )
+    @pytest.mark.parametrize("field", ["genres", "image", "narrators"])
     def test_missing_field(self, audible, field):
         audible.add_book("B1", "A Book", without=[field])
         self.add_files("a", **TAGS)
@@ -243,7 +247,6 @@ class TestIncompleteResponses(ImportHelper):
 
         assert [item.series_name for item in self.lib.items()] == ["A Series"]
 
-    @known_bug("a 404 for the chapters discards the whole book")
     def test_book_without_chapter_data(self, audible):
         audible.add_book("B1", "A Book", chapters=None)
         self.add_files("a", "b", **TAGS)
@@ -252,7 +255,15 @@ class TestIncompleteResponses(ImportHelper):
 
         assert self.titles() == ["a", "b"]
 
-    @known_bug("only HTTPError is handled per book")
+    def test_goodreads_unavailable(self, audible):
+        audible.goodreads_error = URLError("down")
+        audible.add_book("B1", "A Book")
+        self.add_files("a", **TAGS)
+
+        self.run_import("a", goodreads_apikey="key")
+
+        assert [(item.asin, item.original_year) for item in self.lib.items()] == [("B1", 2020)]
+
     def test_one_bad_result_does_not_hide_the_others(self, audible):
         audible.add_book("B1", "A Book")
         audible.add_book("B2", "Broken", without=["title"], chapters=())
