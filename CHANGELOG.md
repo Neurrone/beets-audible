@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.8.0 (unreleased)
+## v1.8.0 (2026-12-29)
 
 ### Breaking Changes
 
