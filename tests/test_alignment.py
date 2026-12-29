@@ -12,36 +12,59 @@ def plugin():
     return Audible()
 
 
-@pytest.mark.parametrize(
-    ("chapters", "files", "match_chapters", "expected"),
-    [
-        pytest.param(["A", "B"], ["1", "2"], True, ["A", "B"], id="same-count-keeps-chapters"),
-        pytest.param(["A", "B"], ["1", "2"], False, ["1", "2"], id="match-chapters-off"),
-        pytest.param(["A", "B", "C"], ["1", "2"], True, ["1", "2"], id="fewer-files"),
-        pytest.param(["A"], ["2", "1"], True, ["1", "2"], id="unsorted-files"),
-        pytest.param(["A"], ["ch 10", "ch 2"], True, ["ch 2", "ch 10"], id="natural-order"),
-        pytest.param(["A"], ["CD10/1", "CD2/10", "CD2/9"], True, ["CD2/9", "CD2/10", "CD10/1"], id="multiple-discs"),
-    ],
-)
-def test_track_titles(plugin, chapters, files, match_chapters, expected):
-    plugin.config["match_chapters"] = match_chapters
+def align(plugin, *, chapters, files):
+    """Align a book's chapters with files, and return the resulting track titles. Files are titled after their name."""
     tracks = [TrackInfo(title=title, index=i, length=1) for i, title in enumerate(chapters, start=1)]
     album = AlbumInfo(tracks=tracks, album="A Book")
     items = [Item(path=f"/in/{name}.mp3".encode(), title=name, length=10) for name in files]
 
     plugin.maybe_align_tracks_with_items(album, items)
 
-    assert [track.title for track in album.tracks] == expected
-    assert [track.index for track in album.tracks] == list(range(1, len(expected) + 1))
+    assert [track.index for track in album.tracks] == list(range(1, len(album.tracks) + 1))
+    return [track.title for track in album.tracks]
 
 
-@pytest.mark.parametrize(("data_source", "expected"), [("Audible", ["1", "2"]), ("YAML", ["A"])])
-def test_only_audible_matches_are_realigned(plugin, data_source, expected):
-    album = AlbumInfo(tracks=[TrackInfo(title="A", index=1, length=1)], album="A Book", data_source=data_source)
-    items = [Item(path=f"/in/{name}.mp3".encode(), title=name, length=10) for name in ("1", "2")]
-    match = AlbumMatch(Distance(), album, mapping={items[0]: album.tracks[0]}, extra_items=[items[1]])
+def test_keeps_chapters_if_there_is_one_file_for_each(plugin):
+    titles = align(plugin, chapters=["Prologue", "Epilogue"], files=["file 1", "file 2"])
+
+    assert titles == ["Prologue", "Epilogue"]
+
+
+def test_uses_files_if_match_chapters_is_off(plugin):
+    plugin.config["match_chapters"] = False
+
+    titles = align(plugin, chapters=["Prologue", "Epilogue"], files=["file 1", "file 2"])
+
+    assert titles == ["file 1", "file 2"]
+
+
+def test_uses_files_if_their_number_differs_from_the_chapters(plugin):
+    titles = align(plugin, chapters=["Prologue", "Middle", "Epilogue"], files=["file 1", "file 2"])
+
+    assert titles == ["file 1", "file 2"]
+
+
+def test_sorts_files_naturally(plugin):
+    titles = align(plugin, chapters=["Prologue"], files=["file 10", "file 2", "file 1"])
+
+    assert titles == ["file 1", "file 2", "file 10"]
+
+
+def test_sorts_files_by_disc_first(plugin):
+    titles = align(plugin, chapters=["Prologue"], files=["CD10/1", "CD2/10", "CD2/9"])
+
+    assert titles == ["CD2/9", "CD2/10", "CD10/1"]
+
+
+@pytest.mark.parametrize("data_source", ["Audible", "YAML"])
+def test_only_audible_matches_are_aligned(plugin, data_source):
+    chapter = TrackInfo(title="Prologue", index=1, length=1)
+    album = AlbumInfo(tracks=[chapter], album="A Book", data_source=data_source)
+    items = [Item(path=f"/in/{name}.mp3".encode(), title=name, length=10) for name in ("file 1", "file 2")]
+    match = AlbumMatch(Distance(), album, mapping={items[0]: chapter}, extra_items=[items[1]])
 
     plugin.on_album_matched(match)
 
+    expected = ["file 1", "file 2"] if data_source == "Audible" else ["Prologue"]
     assert [track.title for track in match.info.tracks] == expected
     assert [track.title for track in match.mapping.values()] == expected
