@@ -56,6 +56,9 @@ class Audible(MetadataSourcePlugin):
         self.cover_art_urls = {}
         # stores paths of downloaded cover art to be used during import
         self.cover_art = {}
+        # Region of the book being prompted for, if it isn't the configured one. Beets doesn't say which book an ID
+        # entered at the prompt is for, so this is how album_for_id() knows.
+        self.prompt_region = None
 
         self.register_listener("write", self.on_write)
         self.register_listener("import_task_files", self.on_import_task_files)
@@ -204,7 +207,7 @@ class Audible(MetadataSourcePlugin):
         asin = album_id
         self._log.debug(f"Searching for book {asin}")
         try:
-            return self.get_album_info(asin, self.config["region"].get())
+            return self.get_album_info(asin, self.prompt_region or self.config["region"].get())
         except Exception:
             # TODO: handle errors properly and distinguish between general errors and 404s
             self._log.debug(f"Exception while getting book {asin}", exc_info=True)
@@ -373,6 +376,7 @@ class Audible(MetadataSourcePlugin):
         match.distance = distance(get_most_common_tags(all_items), match.info, item_info_pairs, len(extra_items))
 
     def before_choose_candidate_event(self, session, task) -> list[PromptChoice]:
+        self.prompt_region = get_item_region(task.items[0])
         return [PromptChoice("n", "regioN switch", self.book_level_region_switch)]
 
     def book_level_region_switch(self, session, task) -> None:
@@ -411,7 +415,7 @@ class Audible(MetadataSourcePlugin):
 
         ui.print_("Current book region code:", colorize(color_name, current_book_region_code))
 
-        task.lookup_candidates()
+        task.lookup_candidates(search_ids=[])
 
 
 def sort_items(items) -> list:

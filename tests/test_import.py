@@ -167,7 +167,6 @@ class TestImport(ImportHelper):
 
 
 class TestPrompts(ImportHelper):
-    @known_bug("#88")
     def test_region_switch_searches_the_new_region(self, audible):
         """Regression test for #88."""
         audible.add_book("US1", "A Book")
@@ -179,7 +178,6 @@ class TestPrompts(ImportHelper):
         assert [region for region, _ in audible.searches] == ["us", "uk"]
         assert [(item.asin, item.region) for item in self.lib.items()] == [("UK1", "uk")]
 
-    @known_bug("album_for_id only uses the configured region (also blocked by #88)")
     def test_entered_asin_uses_the_switched_region(self, audible):
         audible.add_book("US1", "A Book")
         audible.add_book("UK1", "A Book", region="uk")
@@ -189,6 +187,17 @@ class TestPrompts(ImportHelper):
         self.run_import("n", "uk", "i", "UK2", "a")
 
         assert [item.asin for item in self.lib.items()] == ["UK2"]
+
+    def test_switched_region_only_applies_to_one_book(self, audible):
+        audible.add_book("US1", "A Book")
+        audible.add_book("US2", "Entered", in_search=False)
+        audible.add_book("UK1", "A Book", region="uk")
+        self.add_files("a", folder="1", **TAGS)
+        self.add_files("b", folder="2", **TAGS | {"album": "Another"})
+
+        self.run_import("n", "uk", "a", "i", "US2", "a")
+
+        assert sorted(item.asin for item in self.lib.items()) == ["UK1", "US2"]
 
     def test_entered_asin_aligns_tracks_with_files(self, audible):
         audible.add_book("B1", "Something Else", chapters=("One", "Two", "Three"), in_search=False)
