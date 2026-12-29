@@ -93,6 +93,8 @@ def make_request(url: str) -> bytes:
             with request.urlopen(req, timeout=TIMEOUT) as response:
                 return response.read()
         except OSError as e:  # includes HTTPError, URLError and timeouts
+            if isinstance(e, HTTPError):
+                e.close()  # it holds the connection open
             if isinstance(e, HTTPError) and e.code < 500 and e.code != 429:
                 raise  # trying again wouldn't help
             # Leave out the query, which may contain the Goodreads API key

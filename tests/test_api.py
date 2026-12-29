@@ -28,7 +28,7 @@ def server(monkeypatch):
 
 
 def http_error(code, **headers):
-    return HTTPError("https://test", code, "error", {k.replace("_", "-"): v for k, v in headers.items()}, None)
+    return HTTPError("https://test", code, "error", {k.replace("_", "-"): v for k, v in headers.items()}, io.BytesIO())
 
 
 def test_retries_server_errors_with_increasing_delay(server):
@@ -62,9 +62,10 @@ def test_gives_up_after_three_attempts(server):
 def test_does_not_retry_rejected_requests(server, code):
     server.responses = [http_error(code)]
 
-    with pytest.raises(HTTPError):
+    with pytest.raises(HTTPError) as error:
         api.make_request("https://test")
     assert server.sleeps == []
+    assert error.value.fp.closed
 
 
 @pytest.mark.parametrize("region", api.AUDIBLE_REGIONS)

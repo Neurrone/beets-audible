@@ -66,7 +66,7 @@ class FakeAudible:
             key = (query["region"], parsed.path.split("/")[2])
             body = self._chapter_info(key) if parsed.path.endswith("/chapters") else self._books.get(key)
             if body is None:
-                raise HTTPError(url, 404, "Not Found", {}, None)
+                raise HTTPError(url, 404, "Not Found", {}, io.BytesIO())
             return self._json(body)
         if parsed.netloc == "www.goodreads.com" and self.goodreads_error:
             raise self.goodreads_error
