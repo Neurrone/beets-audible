@@ -58,8 +58,9 @@ def test_gives_up_after_three_attempts(server):
         api.make_request("https://test")
 
 
-def test_does_not_retry_missing_books(server):
-    server.responses = [http_error(404)]
+@pytest.mark.parametrize("code", [400, 404])
+def test_does_not_retry_rejected_requests(server, code):
+    server.responses = [http_error(code)]
 
     with pytest.raises(HTTPError):
         api.make_request("https://test")

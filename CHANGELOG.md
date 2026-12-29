@@ -14,7 +14,7 @@
 - Keep the other search results when one of them can't be used, instead of discarding all of them
 - Support books without chapter data, a cover image or narrators
 - Fall back to the audiobook's release date if Goodreads is unavailable, instead of finding no matches
-- Retry when the connection fails, and wait between all attempts
+- Retry when the connection fails, wait between all attempts, and don't retry requests which the server rejects
 - Fix logging errors for names containing braces, such as `Book {Narrator}`
 - Delete downloaded cover art from the temporary folder after importing it
 - Don't write `desc.txt` and `reader.txt` when importing a book as-is
