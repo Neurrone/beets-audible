@@ -15,7 +15,7 @@ def server(monkeypatch):
             self.responses = []
             self.sleeps = []
 
-        def urlopen(self, request):
+        def urlopen(self, request, timeout):
             response = self.responses.pop(0)
             if isinstance(response, Exception):
                 raise response
@@ -31,7 +31,6 @@ def http_error(code, **headers):
     return HTTPError("https://test", code, "error", {k.replace("_", "-"): v for k, v in headers.items()}, None)
 
 
-@pytest.mark.xfail(strict=True, reason="the second retry does not wait, as the delay is multiplied by 0")
 def test_retries_server_errors_with_increasing_delay(server):
     server.responses = [http_error(500), http_error(500), b"ok"]
 
@@ -46,7 +45,6 @@ def test_waits_as_long_as_the_rate_limit_asks(server):
     assert server.sleeps == [8]
 
 
-@pytest.mark.xfail(strict=True, reason="only HTTPError is retried")
 def test_retries_connection_errors(server):
     server.responses = [URLError("connection reset"), b"ok"]
 

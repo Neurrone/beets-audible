@@ -55,7 +55,7 @@ class FakeAudible:
         if in_search:
             self._search_results.append((region, asin))
 
-    def urlopen(self, request):
+    def urlopen(self, request, timeout):
         url = request.full_url
         self.requests.append(url)
         parsed = urlparse(url)

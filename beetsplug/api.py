@@ -4,8 +4,13 @@ from time import sleep
 from urllib import parse, request
 from urllib.error import HTTPError
 
+from beets import logging
+
 from .book import Book, BookChapters
 
+log = logging.getLogger("beets.audible")
+
+TIMEOUT = 30  # seconds
 AUDIBLE_ENDPOINTS = {
     "au": "https://api.audible.com.au/1.0/catalog/products",
     "ca": "https://api.audible.ca/1.0/catalog/products",
@@ -76,36 +81,27 @@ def get_audible_album_region(url: str) -> str | None:
     return None
 
 
-def make_request(url: str) -> bytes | None:
-    """Makes a request to the specified url and returns received response
-    The request will be retried up to 3 times in case of failure.
-    """
-    num_retries = 3
+def make_request(url: str) -> bytes:
+    """Request a url and return the response, trying up to 3 times in case of failure."""
+    num_attempts = 3
     sleep_time = 2
-    for n in range(0, num_retries):
+    # Circumvent audnex's user-agent blocking
+    req = request.Request(url, headers={"User-Agent": USER_AGENT})
+    attempt = 1
+    while True:
         try:
-            req = request.Request(
-                url,
-                headers={
-                    # Circumvent audnex's user-agent blocking
-                    "User-Agent": USER_AGENT,
-                },
-            )
-            with request.urlopen(req) as response:
+            with request.urlopen(req, timeout=TIMEOUT) as response:
                 return response.read()
-        except HTTPError as e:
-            if e.code == 404:
-                print(f"Error while requesting {url}: status code {e.code}, {e.reason}")
-                raise e
-            if e.code == 429:
-                reset_seconds = e.headers.get("retry-after")
-                if reset_seconds:
-                    reset_seconds = int(reset_seconds)
-                    print(f"got ratelimited, rate limit resets in {reset_seconds}, updating sleep duration")
-                    sleep_time = reset_seconds + 1
-            print(f"Error while requesting {url}, attempt {n + 1}/{num_retries}: status code {e.code}, {e.reason}")
-            if n < num_retries - 1:
-                sleep(sleep_time)
-                sleep_time *= n
-            else:
-                raise e
+        except OSError as e:  # includes HTTPError, URLError and timeouts
+            if isinstance(e, HTTPError) and e.code == 404:
+                raise
+            # Leave out the query, which may contain the Goodreads API key
+            log.warning("Error while requesting {}, attempt {}/{}: {}", url.partition("?")[0], attempt, num_attempts, e)
+            if attempt == num_attempts:
+                raise
+            if isinstance(e, HTTPError) and e.code == 429 and (reset_seconds := e.headers.get("retry-after")):
+                log.warning("Got ratelimited, rate limit resets in {} seconds", reset_seconds)
+                sleep_time = int(reset_seconds) + 1
+        sleep(sleep_time)
+        sleep_time *= 2
+        attempt += 1
